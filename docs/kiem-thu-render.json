@@ -1,0 +1,91 @@
+{
+  "testedAt": "2026-12-01T18:16:32.247Z",
+  "url": "https://annhienvn.onrender.com",
+  "applicationCommit": "6a71561",
+  "checks": [
+    {
+      "name": "SHA256 app.js",
+      "status": "PASS",
+      "sha256": "3d46c5197d91338489457177593f423b67951941f253fd6698febc11353bcddc"
+    },
+    {
+      "name": "SHA256 sw.js",
+      "status": "PASS",
+      "sha256": "ab507d74f0072b4b20bcbca0ddb0cb4ca92fda3207efc01a79a1712dd7db2000"
+    },
+    {
+      "name": "SHA256 index.html",
+      "status": "PASS",
+      "sha256": "dc6a3a4f7225af18a4bb98174480a6526227b755158ed8d07479954df55037c4"
+    },
+    {
+      "name": "Render live health and deployed code fingerprint",
+      "status": "PASS",
+      "ms": 1410
+    },
+    {
+      "name": "Live registration enters app without a family",
+      "status": "PASS",
+      "ms": 5424
+    },
+    {
+      "name": "Create family inside the live app and receive invitation code",
+      "status": "PASS",
+      "ms": 1273
+    },
+    {
+      "name": "Anonymous code first then role-only profile and immediate entry",
+      "status": "PASS",
+      "ms": 7656
+    },
+    {
+      "name": "Live sharing and private audio permission checks",
+      "status": "PASS",
+      "ms": 2720
+    },
+    {
+      "name": "Live text companion chat through configured SkyTruong API",
+      "status": "PASS",
+      "ms": 4515
+    },
+    {
+      "name": "Live image analysis, meal save, confirmed portion update and reload",
+      "status": "PASS",
+      "ms": 8075
+    },
+    {
+      "name": "Research citation evidence",
+      "status": "PASS",
+      "sources": [
+        {
+          "title": "Warfarin: MedlinePlus Drug Information",
+          "url": "https://medlineplus.gov/druginfo/meds/a682277.html?utm_source=openai"
+        }
+      ]
+    },
+    {
+      "name": "Live medication research returns actual citations",
+      "status": "PASS",
+      "ms": 11903
+    },
+    {
+      "name": "Live Voice provider session",
+      "status": "BLOCKED",
+      "http": 502,
+      "code": "tts_key_required",
+      "note": "Khóa hiện tại cần thêm khóa TTS, hoặc thay bằng khóa Voice Chat của SkyTruong. Chat và phân tích ảnh vẫn sử dụng được."
+    },
+    {
+      "name": "Live Voice availability is reported without hiding provider errors",
+      "status": "PASS",
+      "ms": 2814
+    },
+    {
+      "name": "Live PWA assets, mobile navigation and offline shell",
+      "status": "PASS",
+      "ms": 1217
+    }
+  ],
+  "jsErrors": [],
+  "cleanup": "Test conversation histories removed; guest revoked and pictured invitation code rotated. Demo owner account remains."
+}
