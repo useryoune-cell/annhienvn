@@ -59,10 +59,12 @@
 - Đã kiểm thử mở rộng theo yêu cầu "test hết": xem `TEST_REPORT.md`. API ảnh đơn thuốc/xét nghiệm và research thật đã qua; luồng lỗi mạng, tiếng ho không có VAD, UI 5 kích thước và restart production đã qua. Voice thật lần cuối trả `scope_denied`; đây là phần còn bị chặn bởi quyền khóa.
 
 ## Tài khoản và room gia đình — 02/12/2026
-- Người dùng đã yêu cầu triển khai: người tạo đăng ký tài khoản, tạo gia đình và là chủ có quyền cao nhất; người thân dùng mã gia đình + đặt tên.
-- Màn hình mở đầu có Tạo gia đình, Nhập mã gia đình, Đăng nhập. Email/mật khẩu dành cho chủ gia đình; thành viên qua mã được lưu phiên trên thiết bị.
-- Chủ duyệt lần đầu, đổi mã mời/tên gia đình, giao/gỡ quyền người quản lý, xóa thành viên. Người quản lý không được thay quyền chủ hoặc tự nâng quyền.
+- Luồng chính xác do người dùng sửa lại: ngoài web có Đăng nhập / Đăng ký / Nhập mã gia đình. Đăng ký chỉ tạo tài khoản, sau đó vào ứng dụng; tạo gia đình là thao tác ở bên trong app, không phải màn ngoài.
+- Người đã vào app tạo gia đình, là chủ cao nhất, lấy mã và chia sẻ cho người thân.
+- Người nhận mã vào ẩn danh: nhập mã trước → form nhập tên/vai trò trong gia đình hiện ra → nhấn Enter → tạo hồ sơ và vào nhóm ngay. Không cần tài khoản email và không có chờ duyệt.
+- Vai trò trong nhà (Bố/Mẹ/Con…) tách khỏi quyền quản trị owner/admin/member. Chủ đổi mã/tên gia đình, giao/gỡ quyền quản lý và xóa thành viên; không còn thao tác duyệt/từ chối.
 - Dữ liệu gắn gia đình và thành viên. Người quản lý xem nhật ký được chia sẻ theo người; không xem tâm sự riêng tư và không sửa dữ liệu thay thành viên.
 - Bữa ăn/thuốc mặc định chia sẻ; mục đồng hành/voice mặc định riêng tư, có checkbox chia sẻ theo cuộc trò chuyện.
 - Xóa thành viên thu hồi phiên; đổi mã vô hiệu hóa mã cũ. Không có email xác minh/khôi phục mật khẩu ở bản này.
 - Dữ liệu cũ không có chủ sở hữu vẫn giữ trong DB nhưng không tự gán cho gia đình đầu tiên.
+- Hồ sơ ẩn danh lưu trên máy chủ và ghi nhớ phiên trên thiết bị. Đăng xuất hoặc đổi thiết bị rồi vào lại tạo hồ sơ mới; không tự khôi phục/gộp lịch sử cũ bằng tên.

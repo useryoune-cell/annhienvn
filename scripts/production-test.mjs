@@ -4,11 +4,20 @@ import { resolve, join, dirname } from 'node:path';
 import { once } from 'node:events';
 import assert from 'node:assert/strict';
 import { request } from '@playwright/test';
-import { testFamily } from './test-session.mjs';
 import { DatabaseSync } from 'node:sqlite';
+import { createHash } from 'node:crypto';
 const artifacts=resolve('artifacts');mkdirSync(artifacts,{recursive:true});const root=mkdtempSync(join(artifacts,'production-test-'));
 const port=33000+Math.floor(Math.random()*10000),base='http://127.0.0.1:'+port;let child;
-const legacy=new DatabaseSync(join(root,'care.sqlite'));legacy.exec("CREATE TABLE threads (id TEXT PRIMARY KEY,mode TEXT NOT NULL,title TEXT NOT NULL,created TEXT NOT NULL); INSERT INTO threads VALUES ('legacy-thread','companion','Legacy private data','2026-12-01T00:00:00Z');");legacy.close();
+const legacy=new DatabaseSync(join(root,'care.sqlite'));legacy.exec(`
+ CREATE TABLE threads(id TEXT PRIMARY KEY,mode TEXT NOT NULL,title TEXT NOT NULL,created TEXT NOT NULL);
+ INSERT INTO threads VALUES ('legacy-thread','companion','Legacy private data','2026-12-01T00:00:00Z');
+ CREATE TABLE families(id TEXT PRIMARY KEY,name TEXT NOT NULL,invite_code TEXT NOT NULL UNIQUE,created TEXT NOT NULL);
+ CREATE TABLE members(id TEXT PRIMARY KEY,family_id TEXT NOT NULL,account_id TEXT UNIQUE,name TEXT NOT NULL,name_key TEXT NOT NULL,role TEXT NOT NULL,status TEXT NOT NULL,created TEXT NOT NULL);
+ CREATE UNIQUE INDEX member_names ON members(family_id,name_key) WHERE status!='removed';
+ CREATE TABLE family_sessions(token TEXT PRIMARY KEY,member_id TEXT NOT NULL,expires INTEGER NOT NULL);
+ INSERT INTO families VALUES ('old-family','Gia đình cũ','ABCDEFGHJK','2026-12-01T00:00:00Z');
+ INSERT INTO members VALUES ('old-pending','old-family',NULL,'Bà Lan','bà lan','member','pending','2026-12-01T00:00:00Z');
+`);legacy.prepare('INSERT INTO family_sessions VALUES (?,?,?)').run(createHash('sha256').update('b'.repeat(64)).digest('hex'),'old-pending',Date.now()+86400000);legacy.close();
 async function stop(){if(child&&child.exitCode===null){const ended=once(child,'exit');child.kill();await ended;}child=null;}
 async function start(){
  child=spawn(process.execPath,['server.mjs'],{cwd:resolve('.'),env:{...process.env,NODE_ENV:'production',PORT:String(port),DATA_DIR:root,AUTH_REQUIRED:'false',APP_PASSWORD:''},stdio:['ignore','pipe','pipe'],windowsHide:true});let output='';
@@ -18,8 +27,13 @@ async function start(){
 let client=await request.newContext({baseURL:base});
 try{
  await start();assert.equal((await client.get('/health')).status(),200);assert.equal((await client.get('/api/state')).status(),401);
- const a=await testFamily(client,base);const cookies=await client.storageState();const cookie=cookies.cookies.find(c=>c.name==='an_nhien_session');assert.equal(cookie.httpOnly,true);assert.equal(cookie.secure,true);assert.equal(cookie.sameSite,'Strict');
+ const migrated=await request.newContext({baseURL:base,extraHTTPHeaders:{Cookie:'an_nhien_session='+'b'.repeat(64)}});const old=await migrated.get('/api/auth').then(r=>r.json());assert.equal(old.member.id,'old-pending');assert.equal(old.member.status,'active');assert.equal(old.member.relationship,'');assert.equal((await migrated.get('/api/state')).status(),200);await migrated.dispose();console.log('PASS: existing pending profile/session migrates to active without approval; household role column is added.');
+ const credentials={name:'Người kiểm thử',email:'production@example.test',password:'Test-Only-Password-123'};
+ const registration=await client.post('/api/register',{data:credentials}).then(r=>r.json());assert.equal(registration.family,null);assert.equal(registration.member,null);
+ const cookies=await client.storageState();const cookie=cookies.cookies.find(c=>c.name==='an_nhien_session');assert.equal(cookie.httpOnly,true);assert.equal(cookie.secure,true);assert.equal(cookie.sameSite,'Strict');
  await client.dispose();client=await request.newContext({baseURL:base,extraHTTPHeaders:{Cookie:`${cookie.name}=${cookie.value}`}});
+ await stop();await start();const unsigned=await client.get('/api/auth').then(r=>r.json());assert.equal(unsigned.authenticated,true);assert.equal(unsigned.family,null);assert.equal(unsigned.member,null);console.log('PASS: account/session persist before a family exists; registration never creates a room.');
+ const a=await client.post('/api/family',{data:{name:'Gia đình production',relationship:'Con'}}).then(r=>r.json());a.credentials=credentials;assert.equal(a.member.role,'owner');
  assert.equal((await client.get('/api/threads/legacy-thread')).status(),404);assert.equal((await client.get('/api/state').then(r=>r.json())).threads.length,0);
  const thread=await client.post('/api/threads',{data:{mode:'companion'}}).then(r=>r.json());
  await client.post('/api/transcripts',{data:{threadId:thread.id,role:'user',text:'Dữ liệu kiểm tra sau restart.'}});

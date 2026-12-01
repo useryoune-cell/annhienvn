@@ -14,8 +14,8 @@ const state = { page: 'home', threads: [], meals: [], thread: null, messages: []
 let installPrompt = null;
 let toastTimeout;
 let loadVersion = 0;
-let pendingTimer;
 state.auth=null;state.familyData=null;state.historyMember='all';
+state.joinCode=null;
 
 function element(tag, className, text) {
  const el = document.createElement(tag); if (className) el.className = className; if (text !== undefined) el.textContent = text; return el;
@@ -34,7 +34,7 @@ async function api(path, options = {}) {
  const body = await response.json().catch(() => ({}));
  if (!response.ok) {
   if (response.status === 401 && path !== '/login' && path !== '/auth') showLogin();
-  if (body.code === 'approval_required') void bootstrapAuth();
+  if (body.code === 'family_required') void navigate('family');
   const error = new Error(body.error || 'Không tải được dữ liệu. Vui lòng thử lại.'); error.code = body.code; error.saved = body.saved; throw error;
  }
  return body;
@@ -75,15 +75,16 @@ function markdown(parent, text) {
  }
 }
 function showLogin() {
- clearInterval(pendingTimer);state.auth=null;state.familyData=null;state.historyMember='all';
+ clearTimeout(toastTimeout);$('#toast').hidden=true;resetJoinFlow();
+ state.auth=null;state.familyData=null;state.historyMember='all';
  if (state.voice) void stopVoice();
  $('#login-screen').hidden = false; $('#app-shell').hidden = true;
- $('#auth-entry').hidden=false;$('#pending-entry').hidden=true;
+ $('#auth-entry').hidden=false;
  state.thread = null; state.messages = []; state.files = []; state.threads = []; state.meals = [];
  $('#chat-messages').replaceChildren(); $('#recent-list').replaceChildren(); $('#history-list').replaceChildren(); $('#tool-history').replaceChildren();
 }
 async function showApp() {
- clearInterval(pendingTimer);await refreshFamily();
+ await refreshFamily();
  $('#login-screen').hidden = true; $('#app-shell').hidden = false;
  await refreshState(); await navigate(location.hash.slice(1) || 'home', { updateHash: false });
 }
@@ -101,6 +102,7 @@ function resetThread() {
 }
 async function navigate(page, { updateHash = true, threadId = null } = {}) {
  if (!names[page]) page = 'home';
+ if(descriptions[page]&&!state.auth?.member){page='family';toast('Tạo gia đình hoặc nhập mã gia đình trước khi bắt đầu nhé.');}
  if ((state.voice || state.voiceBusy) && (page !== 'companion' || (threadId && threadId !== state.thread?.id))) await stopVoice();
  if (state.sending && (page !== state.page || (threadId && threadId !== state.thread?.id))) { toast('Mình đang trả lời. Bạn chờ xong rồi chuyển cuộc trò chuyện nhé.'); return; }
  const previous = state.page; state.page = page;
@@ -149,7 +151,7 @@ function renderChart() {
  const node = $('#meal-chart'); node.replaceChildren();
  for (let offset = 6; offset >= 0; offset--) {
   const day = new Date(); day.setUTCDate(day.getUTCDate() - offset); const key = localDate(day);
-  const meals = state.meals.filter(m => m.date === key && m.portion !== null && m.member_id===state.auth?.member.id); const avg = meals.length ? meals.reduce((sum, m) => sum + m.portion, 0) / meals.length : null;
+  const meals = state.meals.filter(m => m.date === key && m.portion !== null && m.member_id===state.auth?.member?.id); const avg = meals.length ? meals.reduce((sum, m) => sum + m.portion, 0) / meals.length : null;
   const column = element('div', 'chart-column'); const track = element('div', 'chart-track');
   if (avg !== null) { const bar = element('div', 'chart-bar'); bar.style.height = Math.max(3, avg * 100) + '%'; track.append(bar); }
   column.append(element('small', '', avg === null ? '—' : Math.round(avg * 100) + '%'), track, element('span', '', key.slice(8) + '/' + key.slice(5, 7)));
@@ -221,37 +223,38 @@ function updateThreadAccess(){
 function authTab(mode){
  $$('[data-auth]').forEach(button=>{button.classList.toggle('active',button.dataset.auth===mode);button.setAttribute('aria-pressed',String(button.dataset.auth===mode));});
  $$('[data-auth-panel]').forEach(panel=>{panel.hidden=panel.dataset.authPanel!==mode;});$('#login-error').textContent='';
+ if(mode==='join')resetJoinFlow();
 }
+function resetJoinFlow(){state.joinCode=null;$('#join-code-form').hidden=false;$('#join-form').hidden=true;$('#join-name').value='';$('#join-relationship').value='';}
 async function bootstrapAuth(){
  const auth=await api('/auth');state.auth=auth;
  if(!auth.authenticated){showLogin();return;}
- if(auth.member.status==='pending'){
-  $('#login-screen').hidden=false;$('#app-shell').hidden=true;$('#auth-entry').hidden=true;$('#pending-entry').hidden=false;
-  $('#pending-description').textContent=`${auth.member.name}, bạn đang chờ được duyệt vào ${auth.family.name}.`;
-  clearInterval(pendingTimer);pendingTimer=setInterval(()=>void bootstrapAuth().catch(()=>{}),10000);return;
- }
  await showApp();
 }
 async function refreshFamily(){
  const data=await api('/family');state.familyData=data;state.auth=data;
+ const hasFamily=Boolean(data.family);$('#no-family-banner').hidden=hasFamily;$('#create-family-panel').hidden=hasFamily;$('#existing-family-grid').hidden=!hasFamily;$('#members-panel').hidden=!hasFamily;
+ if(!hasFamily){
+  $('#family-title').textContent='Gia đình của mình';$('#family-breadcrumb').textContent='Tài khoản của bạn';$('#family-role-label').textContent=`${data.user.name} · Chưa có gia đình`;
+  $('#family-shortcut').textContent=data.user.name.split(/\s+/).slice(-2).map(n=>n[0]).join('').toUpperCase();$('#family-members').replaceChildren();$('#history-member').replaceChildren(new Option('Thông tin của tôi','all'));return;
+ }
  $('#family-title').textContent=data.family.name;$('#family-breadcrumb').textContent=data.family.name;
  $('#family-role-label').textContent=`Bạn là ${data.member.name} · ${roleName(data.member.role)}`;
  $('#family-shortcut').textContent=data.member.name.split(/\s+/).slice(-2).map(n=>n[0]).join('').toUpperCase();
- $('#my-family-profile').replaceChildren(element('h3','',data.member.name),element('p','muted',roleName(data.member.role)),element('p','tiny',data.member.hasAccount?'Bạn đăng nhập lại bằng email và mật khẩu.':'Hồ sơ này được ghi nhớ trên thiết bị. Nếu đổi máy, dùng mã gia đình và nhờ chủ gia đình duyệt hồ sơ mới.'));
+ $('#my-family-profile').replaceChildren(element('h3','',data.member.name),element('p','muted',[data.member.relationship,roleName(data.member.role)].filter(Boolean).join(' · ')),element('p','tiny',data.member.hasAccount?'Bạn đăng nhập lại bằng email và mật khẩu.':'Đây là hồ sơ ẩn danh được ghi nhớ trên thiết bị. Đổi máy hoặc đăng xuất sẽ cần vào lại bằng mã và tạo hồ sơ mới.'));
  $('#invite-panel').hidden=data.member.role!=='owner';$('#family-invite-code').textContent=data.family.inviteCode||'';$('#family-name-input').value=data.family.name;
- const canManage=['owner','admin'].includes(data.member.role);$('#members-title').textContent=canManage?'Thành viên & yêu cầu tham gia':'Hồ sơ thành viên';
+ const canManage=['owner','admin'].includes(data.member.role);$('#members-title').textContent=canManage?'Thành viên gia đình':'Hồ sơ thành viên';
  $('#member-count').textContent=`${data.members.filter(m=>m.status==='active').length} đang hoạt động`;
  const list=$('#family-members');list.replaceChildren();
  for(const member of data.members){
   const row=element('article','member-row');row.dataset.memberId=member.id;
   const badge=element('div','member-avatar',member.name.split(/\s+/).slice(-2).map(n=>n[0]).join('').toUpperCase());const copy=element('div','member-copy');
-  copy.append(element('strong','',member.name+(member.id===data.member.id?' (bạn)':'')),element('small','',member.status==='pending'?'Đang chờ duyệt':roleName(member.role)));
+  copy.append(element('strong','',member.name+(member.id===data.member.id?' (bạn)':'')),element('small','',[member.relationship,roleName(member.role)].filter(Boolean).join(' · ')));
   const actions=element('div','member-actions');
   const actionButton=(label,action,danger=false)=>{const button=element('button','button '+(danger?'danger':'secondary'),label);button.type='button';button.dataset.action=action;button.addEventListener('click',()=>void memberAction(member,action));actions.append(button);};
   if(canManage&&member.id!==data.member.id&&member.role!=='owner'&&(data.member.role==='owner'||member.role==='member')){
-   if(member.status==='pending')actionButton('Duyệt','approve');
    if(data.member.role==='owner'&&member.status==='active')actionButton(member.role==='admin'?'Gỡ quyền quản lý':'Giao quyền quản lý',member.role==='admin'?'demote':'promote');
-   actionButton(member.status==='pending'?'Từ chối':'Xóa thành viên','remove',true);
+   actionButton('Xóa thành viên','remove',true);
   }
   if(canManage&&member.status==='active'){
    const view=element('button','text-button','Xem nhật ký ↗');view.type='button';view.addEventListener('click',()=>{state.historyMember=member.id;$('#history-member').value=member.id;void navigate('history').catch(e=>toast(e.message,true));});actions.append(view);
@@ -264,12 +267,12 @@ async function refreshFamily(){
 }
 function roleName(role){return {owner:'Chủ gia đình',admin:'Người quản lý',member:'Thành viên'}[role]||'Thành viên';}
 async function memberAction(member,action){
- if(action==='remove'&&!confirm(`Bạn muốn ${member.status==='pending'?'từ chối':'xóa'} ${member.name}? Thành viên sẽ không còn truy cập gia đình này.`))return;
+ if(action==='remove'&&!confirm(`Bạn muốn xóa ${member.name}? Thành viên sẽ không còn truy cập gia đình này.`))return;
  try{await api('/family/members/'+member.id,{method:'PATCH',body:JSON.stringify({action})});await refreshFamily();await refreshState();toast('Đã cập nhật thành viên.');}catch(error){toast(error.message,true);}
 }
 async function signOut(){
  if(state.sending){toast('Đợi AI trả lời xong rồi đăng xuất nhé.');return;}
- if(state.auth?.member&&!state.auth.member.hasAccount&&!confirm('Hồ sơ thành viên được ghi nhớ trên thiết bị. Nếu đăng xuất, bạn sẽ cần mã gia đình và chủ gia đình duyệt lại hồ sơ mới. Tiếp tục?'))return;
+ if(state.auth?.user?.anonymous&&!confirm('Nếu đăng xuất, lần sau bạn sẽ tạo hồ sơ ẩn danh mới khi vào bằng mã gia đình. Tiếp tục?'))return;
  try{if(state.voice)await stopVoice();await post('/logout',{});++loadVersion;showLogin();authTab('login');}catch(error){toast(error.message,true);}
 }
 function fileAsData(file) { return new Promise((resolve, reject) => { const reader = new FileReader(); reader.onload = () => resolve(reader.result); reader.onerror = () => reject(new Error('Không đọc được tệp.')); reader.readAsDataURL(file); }); }
@@ -440,12 +443,15 @@ $$('[data-auth]').forEach(button=>button.addEventListener('click',()=>authTab(bu
 for(const mode of ['register','join','login']){
  $('#'+mode+'-form').addEventListener('submit',async event=>{
   event.preventDefault();const button=event.currentTarget.querySelector('button[type=submit]');button.disabled=true;$('#login-error').textContent='';
-  const payload=mode==='register'?{name:$('#register-name').value,email:$('#register-email').value,password:$('#register-password').value,familyName:$('#register-family').value}:mode==='join'?{code:$('#join-code').value,name:$('#join-name').value}:{email:$('#login-email').value,password:$('#password').value};
-  try{await post('/'+mode,payload);$('#password').value='';$('#register-password').value='';if(mode==='register')history.replaceState(null,'','#family');await bootstrapAuth();}catch(error){$('#login-error').textContent=error.message;}finally{button.disabled=false;}
+  const payload=mode==='register'?{name:$('#register-name').value,email:$('#register-email').value,password:$('#register-password').value}:mode==='join'?{code:state.joinCode,name:$('#join-name').value,relationship:$('#join-relationship').value}:{email:$('#login-email').value,password:$('#password').value};
+  try{await post('/'+mode,payload);$('#password').value='';$('#register-password').value='';if(mode!=='login')history.replaceState(null,'','#home');await bootstrapAuth();}catch(error){$('#login-error').textContent=error.message;}finally{button.disabled=false;}
  });
 }
-$('#logout').addEventListener('click',()=>void signOut());$('#family-logout').addEventListener('click',()=>void signOut());$('#pending-logout').addEventListener('click',()=>void signOut());
-$('#pending-refresh').addEventListener('click',()=>void bootstrapAuth().catch(e=>toast(e.message,true)));
+$('#logout').addEventListener('click',()=>void signOut());$('#family-logout').addEventListener('click',()=>void signOut());
+$('#join-code-form').addEventListener('submit',async event=>{event.preventDefault();const button=event.currentTarget.querySelector('button[type=submit]');button.disabled=true;$('#login-error').textContent='';try{const code=$('#join-code').value;const family=await post('/join/preview',{code});state.joinCode=code;$('#join-family-label').textContent=`Tham gia ${family.name}`;$('#join-code-form').hidden=true;$('#join-form').hidden=false;$('#join-name').focus();}catch(error){$('#login-error').textContent=error.message;}finally{button.disabled=false;}});
+$('#join-back').addEventListener('click',()=>{resetJoinFlow();$('#login-error').textContent='';});
+$('#join-from-app').addEventListener('click',()=>{$('#app-shell').hidden=true;$('#login-screen').hidden=false;$('#auth-entry').hidden=false;authTab('join');});
+$('#create-family-form').addEventListener('submit',async event=>{event.preventDefault();const button=event.currentTarget.querySelector('button[type=submit]');button.disabled=true;$('#create-family-error').textContent='';try{await post('/family',{name:$('#create-family-name').value,relationship:$('#create-family-relationship').value});await bootstrapAuth();await navigate('family');toast('Đã tạo gia đình. Bạn có thể sao chép mã để mời người thân.');}catch(error){$('#create-family-error').textContent=error.message;}finally{button.disabled=false;}});
 $('#family-shortcut').addEventListener('click',()=>void navigate('family').catch(e=>toast(e.message,true)));
 $('#family-refresh').addEventListener('click',()=>void refreshFamily().catch(e=>toast(e.message,true)));
 $('#history-member').addEventListener('change',event=>{state.historyMember=event.target.value;renderHistory();});

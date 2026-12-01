@@ -1,36 +1,37 @@
-# Tài khoản và gia đình — kết quả 02/12/2026
+# Tài khoản trước, tạo gia đình trong app — 02/12/2026
 
-## Đã triển khai
+## Luồng hiện tại
 
-- Màn hình đầu có Tạo gia đình, Nhập mã gia đình, Đăng nhập.
-- Người tạo đăng ký email/mật khẩu, đặt tên gia đình, nhận quyền chủ cao nhất và mã mời 10 ký tự. Đăng ký xong mở ngay trang mã gia đình.
-- Người thân nhập mã + tên, được ghi nhớ trên thiết bị, chờ duyệt lần đầu. Không cần đăng ký tài khoản riêng.
-- Chủ duyệt/từ chối, xóa thành viên, đổi tên/mã mời, giao/gỡ quyền quản lý. Người quản lý không thể thay đổi chủ hoặc quyền của chính mình.
-- Mỗi lịch sử gắn với gia đình và thành viên. Có lọc nhật ký theo thành viên; thông tin chia sẻ của người khác chỉ được xem.
-- Bữa ăn/thuốc mặc định chia sẻ với người quản lý; mục đồng hành và audio mặc định riêng tư. Thành viên có thể chia sẻ hoặc thu hồi theo cuộc trò chuyện.
+1. Màn ngoài: **Đăng nhập / Đăng ký / Nhập mã gia đình**.
+2. Đăng ký tên/email/mật khẩu chỉ tạo tài khoản → vào ứng dụng, chưa có gia đình.
+3. Trong app: **Gia đình của mình → Tạo gia đình** → đặt tên → nhận mã; người tạo có quyền chủ cao nhất.
+4. Người thân: nhập mã trước → hiện form tên/vai trò → Enter hoặc Vào gia đình → tự tạo hồ sơ ẩn danh và tham gia ngay. Không email, mật khẩu hoặc chờ duyệt.
+5. Vai trò trong nhà được lưu riêng với quyền quản trị. Chủ vẫn có thể đổi mã, xóa thành viên và giao/gỡ quyền quản lý.
 
 ## Kiểm thử
 
-Đã chạy bộ `npm test` gồm 7 nhóm trên máy chủ và DB tạm riêng; chạy lại family/production sau điều chỉnh cuối của màn đăng ký và xử lý đăng ký đồng thời.
+`npm test` chạy trên máy chủ và DB tạm riêng, kiểm tra cả API và giao diện.
 
-| Nhóm | Kết quả |
+| Nhóm | Phạm vi |
 | --- | --- |
-| Đăng ký/đăng nhập | PASS: tên/email hợp lệ, trùng email, sai mật khẩu, logout; hai yêu cầu cùng email tạo đúng một tài khoản/gia đình |
-| Tham gia/duyệt | PASS: mã + tên, tên trùng, chờ duyệt không đọc dữ liệu/dùng AI; duyệt xong vào app |
-| Chủ/người quản lý | PASS: giao/gỡ quyền, không tự nâng quyền, không xóa chủ, không quản lý gia đình khác |
-| Thu hồi quyền | PASS: đổi mã chặn mã cũ; xóa thành viên vô hiệu hóa phiên; hạ quyền chặn truy cập dữ liệu người khác |
-| Riêng tư và cách ly | PASS: hai gia đình không đọc lẫn thread/ảnh/audio; người thường không đọc người khác; chủ không xem tâm sự riêng tư; thu hồi chia sẻ chặn cả file |
-| Giao diện | PASS: đăng ký từ form, mở trang mã mời, nhập mã/chờ/duyệt trên mobile, dashboard chủ, bộ lọc thành viên, nội dung chia sẻ chỉ đọc |
-| Production/migration | PASS: cookie Secure/HttpOnly/SameSite, tài khoản/phòng/phiên/chat/audio còn sau restart; mật khẩu băm scrypt; dữ liệu cũ giữ nguyên nhưng không gán cho gia đình mới |
-| Chức năng chăm sóc | PASS: API thật cho chat, ảnh, thuốc/xét nghiệm và research có nguồn; nhật ký và lưu/xóa; UI 5 kích thước, PWA và offline shell |
-| Voice và tiếng ho | PASS mô phỏng: ghi/nhận audio, transcript, nghe lại, không VAD không tạo nhận xét. Voice thật vẫn bị giới hạn scope/TTS của khóa, chưa kiểm chứng phân tích ho thực tế |
-| Lỗi mạng/đầu vào | PASS: giữ bản nháp, phục hồi ô gửi, chặn ảnh lỗi/Origin lạ, HTML không thực thi, tệp bí mật không được phục vụ |
+| Đăng ký | Chỉ tạo tài khoản, không tự tạo room dù request có familyName; trùng email hoặc đăng ký đồng thời không tạo hai tài khoản |
+| Tài khoản chưa có gia đình | Đăng nhập, vào app, lịch sử trống và CTA tạo gia đình; tài khoản/phiên còn sau restart trước khi tạo phòng |
+| Tạo gia đình bên trong | Giao diện đăng ký không có ô tên gia đình; vào app rồi mới có form tạo gia đình; tạo xong có mã và quyền owner; không tạo trùng |
+| Mã → hồ sơ ẩn danh | Kiểm tra mã không tạo hồ sơ/phiên; nhập tên/vai trò rồi Enter mới tạo; active ngay, không phê duyệt; reload giữ cùng hồ sơ |
+| Vai trò trong nhà | Lưu Bà/Mẹ/Con độc lập; gửi role=owner trong request không cấp quyền quản trị; hồ sơ trùng tên có ID riêng |
+| Phân quyền | Hai gia đình không đọc lẫn dữ liệu/file; chủ không xem tâm sự riêng tư; dữ liệu được chia sẻ chỉ đọc; thu hồi chia sẻ chặn cả audio |
+| Quản lý | Giao/gỡ admin, bảo vệ chủ cao nhất, đổi mã chặn mã cũ, xóa thành viên thu hồi phiên |
+| Hồi quy chăm sóc | Chat, ảnh, research có nguồn, nhật ký, đọc đơn/xét nghiệm qua API thật; lưu/xóa, lỗi mạng, bố cục và PWA |
+| Voice | Kiểm thử mô phỏng mic, transcript, audio AI và lưu/nghe lại; Voice thật vẫn phụ thuộc scope/TTS của SkyTruong |
+| Production | Cookie Secure/HttpOnly/SameSite, mật khẩu scrypt, dữ liệu còn sau restart; dữ liệu cũ không tự gán cho gia đình mới |
 
-## Giới hạn bản này
+Ảnh chụp luồng mới nằm trong `artifacts/entry-corrected-mobile.png`, `account-before-family.png`, `anonymous-join-profile.png`. Dữ liệu kiểm thử được cô lập và dọn sau suite.
 
-- Chưa có xác minh email, email khôi phục mật khẩu hoặc chuyển quyền sở hữu cao nhất; có giao quyền quản lý.
-- Hồ sơ thành viên qua mã gắn thiết bị. Đổi/xóa dữ liệu thiết bị cần chủ duyệt lại; để dùng lại tên, chủ có thể xóa hồ sơ cũ.
-- SQLite cần persistent disk trên Render, một instance. Khi nâng cấp, lịch sử cũ chưa có chủ sở hữu được giữ nhưng không tự đưa vào gia đình mới.
-- Chưa kiểm thử cài app trên điện thoại thật hoặc môi trường Render. Không thay đổi kết luận giới hạn y khoa của tính năng AI.
+## Giới hạn
 
-Chạy lại: `npm test` (tự mở máy chủ riêng, dùng API thật cho một số ca). Chạy riêng hai nhóm: `node scripts/run-tests.mjs family-test production-test`.
+- Hồ sơ ẩn danh gắn phiên trên thiết bị; vào lại từ thiết bị mới tạo hồ sơ mới, không tự gộp lịch sử.
+- Chưa có xác minh email, khôi phục mật khẩu qua email hoặc chuyển quyền chủ cao nhất.
+- Render Free có thể mất DB/file sau restart hoặc deploy; cần lưu trữ bền vững để giữ tài khoản/lịch sử.
+- Chưa xác thực khả năng phân tích bệnh từ giọng/tiếng ho hay cài PWA trên điện thoại thật.
+
+Mô hình cũ tự tạo gia đình khi đăng ký và chờ chủ duyệt đã được bỏ. Khi nâng cấp, các hồ sơ cũ đang pending chuyển active, dữ liệu hiện có được giữ lại.
