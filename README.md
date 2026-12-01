@@ -6,6 +6,7 @@
 - [Báo cáo công nghệ có sơ đồ](output/pdf/BAO_CAO_CONG_NGHE_AN_NHIEN.pdf)
 - [Hướng dẫn sử dụng từng bước](output/pdf/HUONG_DAN_SU_DUNG_AN_NHIEN.pdf)
 - [Kết quả kiểm tra trực tiếp trên Render](LIVE_TEST_REPORT.md)
+- [Cập nhật giao diện sáng cho điện thoại](MOBILE_UI_REPORT.md): minh họa SVG, emoji, bố cục cảm ứng và kiểm tra nhiều kích thước.
 
 Web app/PWA tiếng Việt hỗ trợ chăm sóc người cao tuổi. Dùng trên trình duyệt hoặc cài lên màn hình chính từ Chrome, Edge và Safari. Giao diện có ba mục: **Bữa ăn**, **Bạn đồng hành**, **Thuốc & xét nghiệm**.
 

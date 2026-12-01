@@ -5,6 +5,7 @@ const $$ = selector => [...document.querySelectorAll(selector)];
 const icons = { home: 'home', meals: 'bowl', companion: 'heart', medicine: 'med', history: 'clock' };
 const names = { home: 'Tổng quan', meals: 'Bữa ăn của mình', companion: 'Bạn đồng hành', medicine: 'Thuốc & xét nghiệm', history: 'Lịch sử chăm sóc', family: 'Gia đình của mình' };
 const colors = { meals: 'peach', companion: 'sage', medicine: 'lavender' };
+const emojis = { meals:'🍲', companion:'🌷', medicine:'🩺' };
 const descriptions = {
  meals: { eyebrow: 'ĂN NGON, SỐNG KHỎE MỖI NGÀY', title: 'Bữa ăn của mình', description: 'Một tấm ảnh, một chút chia sẻ — cùng hiểu bữa ăn hơn.', welcome: 'Hôm nay mình ăn gì nào?', intro: 'Gửi ảnh trước và sau bữa ăn. Mình cùng xem món ăn và lượng còn lại nhé.', prompts: ['Gợi ý một bữa ăn dễ nhai', 'Mấy hôm nay mình thấy ăn không ngon'] },
  companion: { eyebrow: 'LẮNG NGHE BẠN, MỖI NGÀY', title: 'Bạn đồng hành', description: 'Tâm sự, luyện trí nhớ và trao đổi về những thay đổi sức khỏe.', welcome: 'Mình ở đây để lắng nghe.', intro: 'Bạn muốn kể chuyện hôm nay, chơi một trò nhớ từ hay hỏi về sức khỏe?', prompts: ['Hôm nay mình muốn tâm sự', 'Cùng chơi một trò luyện trí nhớ', 'Mình bị ho, cần theo dõi gì?'] },
@@ -106,13 +107,14 @@ async function navigate(page, { updateHash = true, threadId = null } = {}) {
  if ((state.voice || state.voiceBusy) && (page !== 'companion' || (threadId && threadId !== state.thread?.id))) await stopVoice();
  if (state.sending && (page !== state.page || (threadId && threadId !== state.thread?.id))) { toast('Mình đang trả lời. Bạn chờ xong rồi chuyển cuộc trò chuyện nhé.'); return; }
  const previous = state.page; state.page = page;
+ document.body.dataset.page=page;
  if (updateHash && location.hash !== '#' + page) history.replaceState(null, '', '#' + page);
  $$('.page').forEach(el => { el.hidden = true; });
  $('#page-label').textContent = names[page];
  $$('[data-page]').forEach(button => button.classList.toggle('active', button.dataset.page === page));
  if (descriptions[page]) {
   $('#page-tool').hidden = false;
-  const d = descriptions[page]; $('#tool-eyebrow').textContent = d.eyebrow; $('#tool-title').textContent = d.title; $('#tool-description').textContent = d.description;
+  const d = descriptions[page]; $('#tool-eyebrow').textContent = d.eyebrow; const badge=element('span','emoji',emojis[page]);badge.setAttribute('aria-hidden','true');$('#tool-title').replaceChildren(badge,document.createTextNode(d.title)); $('#tool-description').textContent = d.description;
   $('#meal-details').hidden = page !== 'meals'; $('#voice-details').hidden = page !== 'companion'; $('#medicine-details').hidden = page !== 'medicine';
   $('#tool-tab-chat').textContent = page === 'medicine' ? 'Chat tra cứu' : page === 'companion' ? 'Trò chuyện' : 'Chat & ảnh';
   $('#tool-tab-details').textContent = page === 'medicine' ? 'Hướng dẫn' : page === 'companion' ? 'Gọi AI & tiếng ho' : 'Ghi bữa ăn';
@@ -125,7 +127,7 @@ async function navigate(page, { updateHash = true, threadId = null } = {}) {
  } else { ++loadVersion; $('#page-' + page).hidden = false; if (page === 'history') {await refreshState();renderHistory();} if(page==='family')await refreshFamily(); }
  window.scrollTo({ top: 0, behavior: 'smooth' });
 }
-function emptyNode(text, name = 'leaf') { const node = element('div', 'empty-state'); node.append(icon(name), document.createTextNode(text)); return node; }
+function emptyNode(text, name = 'flower') { const node = element('div', 'empty-state'); node.append(icon(name), document.createTextNode(text)); return node; }
 function setToolPane(pane) {
  $('#page-tool').classList.toggle('pane-details', pane === 'details');
  $$('[data-tool-pane]').forEach(button => { button.classList.toggle('active', button.dataset.toolPane === pane); button.setAttribute('aria-pressed', String(button.dataset.toolPane === pane)); });
@@ -196,7 +198,7 @@ function renderMessages() {
  const list = $('#chat-messages'); list.replaceChildren(); const prompts = $('#chat-prompts'); prompts.replaceChildren();
  const d = descriptions[state.page]; if (!d) return;
  if (!state.messages.length && !state.files.length) {
-  const welcome = element('div', 'chat-welcome'); const badge = element('div', 'welcome-icon'); badge.append(icon(icons[state.page])); welcome.append(badge, element('h2', '', d.welcome), element('p', '', d.intro)); list.append(welcome);
+  const welcome = element('div', 'chat-welcome'); const badge = element('div', 'welcome-icon'); const illustration=element('span','emoji',emojis[state.page]);illustration.setAttribute('aria-hidden','true');badge.append(illustration); welcome.append(badge, element('h2', '', d.welcome), element('p', '', d.intro)); list.append(welcome);
   for (const text of d.prompts) { const chip = element('button', 'prompt-chip', text); chip.type = 'button'; chip.addEventListener('click', () => { $('#chat-input').value = text; $('#chat-input').focus(); }); prompts.append(chip); }
  }
  const timeline = [...state.messages.map(m => ({ kind: 'message', created: m.created, data: m })), ...state.files.filter(f => f.mime.startsWith('audio/')).map(f => ({ kind: 'audio', created: f.created, data: f }))].sort((a, b) => a.created.localeCompare(b.created));
@@ -497,7 +499,7 @@ window.addEventListener('beforeunload', event => { if (state.voice || state.send
 window.addEventListener('pagehide', () => { if (state.recorder?.state === 'recording') state.recorder.stop(); state.voice?.close(); });
 $('#today-label').textContent = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Bangkok', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
 const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bangkok', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
-$('#greeting').textContent = `${hour < 12 ? 'Chào buổi sáng' : hour < 18 ? 'Chào buổi chiều' : 'Chào buổi tối'}, hôm nay mình thế nào?`;
+$('#greeting').textContent = `${hour < 12 ? 'Chào buổi sáng ☀️' : hour < 18 ? 'Chào buổi chiều 🌤️' : 'Chào buổi tối 🌙'}\nNhà mình khỏe chứ?`;
 $('#meal-date').value = localDate();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});
 try { await bootstrapAuth(); } catch (error) { showLogin(); toast(navigator.onLine ? error.message : 'Bạn đang ngoại tuyến. Kết nối lại để vào gia đình.', true); }
