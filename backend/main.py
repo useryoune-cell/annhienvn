@@ -14,6 +14,8 @@ from .realtime import Realtime
 db = Database()
 db.initialize()
 family = Family(db)
+if PRODUCTION:
+    family.ensure_demo_account()
 care = Care(db)
 realtime = Realtime(family, care)
 limiter = Limiter()

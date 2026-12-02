@@ -18,6 +18,22 @@ class Family:
     def __init__(self, db):
         self.db = db
 
+    def ensure_demo_account(self):
+        """Recreate the public test family when Render starts with an empty database."""
+        email, password, name = 'voice3218@example.test', 'Voice1234', 'Voice Test'
+        with self.db.transaction():
+            if self.db.one('SELECT id FROM accounts WHERE email=?', (email,)):
+                return
+            account_id, family_id, member_id = uid(), uid(), uid()
+            salt = secrets.token_hex(16)
+            created = now()
+            self.db.run('INSERT INTO accounts VALUES (?,?,?,?,?)',
+                        (account_id, email, salt + ':' + password_hash(password, salt), name, created))
+            self.db.run('INSERT INTO families VALUES (?,?,?,?)',
+                        (family_id, 'Gia đình thử Voice', self.code(), created))
+            self.db.run('INSERT INTO members(id,family_id,account_id,name,name_key,role,status,created,relationship) VALUES (?,?,?,?,?,?,?,?,?)',
+                        (member_id, family_id, account_id, name, name.lower(), 'owner', 'active', created, 'Chủ'))
+
     def auth(self, request):
         token = request.cookies.get(COOKIE, '')
         if not re.fullmatch('[a-f0-9]{64}', token):
