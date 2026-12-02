@@ -1,0 +1,121 @@
+"""Test Python proxy with a fake upstream and isolated database."""
+import asyncio
+import json
+import os
+import socket
+import sys
+import tempfile
+from pathlib import Path
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+import httpx
+import uvicorn
+from websockets.asyncio.client import connect
+from websockets.exceptions import InvalidStatus
+
+
+async def main():
+    with tempfile.TemporaryDirectory(prefix='python-realtime-') as folder:
+        os.environ.update(DATA_DIR=folder, APP_ENV='test', SKYTRUONG_API_KEY='test-only-secret')
+        from backend.main import app, db, realtime
+        from backend.family import password_hash
+        from backend.realtime import clean_client_event
+        fixture = json.loads(os.environ['LEGACY_SCRYPT_FIXTURE'])
+        assert password_hash(fixture['password'], fixture['salt']) == fixture['hash']
+        assert clean_client_event({'type': 'conversation.item.create', 'item': []}) is None
+        configs, received = [], []
+
+        class Provider:
+            def __init__(self):
+                self.queue = asyncio.Queue()
+                self.queue.put_nowait(json.dumps({'type': 'session.created'}))
+            async def recv(self):
+                return await self.queue.get()
+            async def send(self, raw):
+                event = json.loads(raw)
+                received.append(event)
+                if event['type'] == 'session.update':
+                    configs.append(event)
+                    self.queue.put_nowait(json.dumps({'type': 'session.updated', 'secret': 'hidden'}))
+                elif event['type'] == 'response.create':
+                    self.queue.put_nowait(json.dumps({'type': 'response.output_audio.delta', 'delta': 'AAAA'}))
+            def __aiter__(self):
+                return self
+            async def __anext__(self):
+                return await self.recv()
+            async def close(self):
+                pass
+
+        async def fake_connect(url, **kwargs):
+            assert url.endswith('/v1/realtime?model=gpt-realtime-2.1')
+            assert kwargs['additional_headers']['Authorization'] == 'Bearer test-only-secret'
+            return Provider()
+
+        realtime.connect = fake_connect
+        listener = socket.socket()
+        listener.bind(('127.0.0.1', 0))
+        port = listener.getsockname()[1]
+        base = f'http://127.0.0.1:{port}'
+        server = uvicorn.Server(uvicorn.Config(app, log_level='error', access_log=False))
+        task = asyncio.create_task(server.serve(sockets=[listener]))
+        try:
+            while not server.started:
+                if task.done():
+                    await task
+                await asyncio.sleep(.02)
+            async with httpx.AsyncClient(base_url=base) as client:
+                assert (await client.get('/health')).json()['backend'] == 'python'
+                for private_path in ('/server.py', '/backend/core.py', '/.env.local', '/data/care.sqlite', '/legacy/node/server.mjs'):
+                    assert (await client.get(private_path)).status_code == 404
+                db.run('INSERT INTO accounts VALUES (?,?,?,?,?)', ('legacy', 'legacy@example.test', fixture['salt'] + ':' + fixture['hash'], 'Legacy', '2026-12-01T00:00:00Z'))
+                assert (await client.post('/api/login', json={'email': 'legacy@example.test', 'password': fixture['password']})).status_code == 200
+                assert (await client.get('/api/auth')).json()['authenticated']
+                assert (await client.post('/api/family', json={'name': 'Voice family'})).status_code == 201
+                thread = (await client.post('/api/threads', json={'mode': 'companion'})).json()
+                headers = {'Cookie': '; '.join(f'{k}={v}' for k, v in client.cookies.items()), 'Origin': base}
+
+                async def ticket():
+                    response = await client.post('/api/voice/session', json={'threadId': thread['id'], 'voice': 'marin'})
+                    assert response.status_code == 200, response.text
+                    assert 'test-only-secret' not in response.text
+                    return f'ws://127.0.0.1:{port}' + response.json()['url']
+
+                async def forbidden(url, request_headers):
+                    try:
+                        async with connect(url, additional_headers=request_headers):
+                            raise AssertionError('Unauthorized socket accepted')
+                    except InvalidStatus as error:
+                        assert error.response.status_code == 403
+
+                url = await ticket()
+                await forbidden(url, {**headers, 'Origin': 'https://evil.example'})
+                await forbidden(url, headers)
+                await forbidden(await ticket(), {'Origin': base})
+                url = await ticket()
+                async with connect(url, additional_headers=headers) as ws:
+                    ready = json.loads(await ws.recv())
+                    assert ready['type'] == 'session.updated' and 'hidden' not in json.dumps(ready)
+                    config = configs[-1]['session']['audio']
+                    assert config['input']['turn_detection'] is None
+                    assert config['output']['voice'] == 'marin'
+                    assert config['output']['format']['rate'] == 24000
+                    assert (await client.post('/api/voice/session', json={'threadId': thread['id']})).status_code == 409
+                    await ws.send(json.dumps({'type': 'input_audio_buffer.append', 'audio': 'AAAAAA=='}))
+                    await ws.send(json.dumps({'type': 'input_audio_buffer.commit'}))
+                    await ws.send(json.dumps({'type': 'response.create', 'response': {'instructions': 'discard me'}}))
+                    assert json.loads(await ws.recv())['type'] == 'response.output_audio.delta'
+                    assert received[-1] == {'type': 'response.create', 'response': {'output_modalities': ['audio']}}
+                    await ws.send(json.dumps({'type': 'session.update'}))
+                    assert json.loads(await ws.recv())['error']['code'] == 'invalid_event'
+                await forbidden(url, headers)
+                for _ in range(50):
+                    if not realtime.active:
+                        break
+                    await asyncio.sleep(.02)
+                assert not realtime.active
+                print('PASS: Python legacy Node password/login, proxy authorization, single-use tickets, PCM24k, native events, protected configuration and session cleanup.')
+        finally:
+            server.should_exit = True
+            await task
+
+
+asyncio.run(main())

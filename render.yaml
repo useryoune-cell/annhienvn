@@ -1,16 +1,16 @@
 services:
   - type: web
     name: an-nhien-care
-    runtime: node
+    runtime: python
     plan: starter
-    buildCommand: npm ci --omit=dev
-    startCommand: npm start
+    buildCommand: pip install -r requirements.txt
+    startCommand: python server.py
     healthCheckPath: /health
     envVars:
-      - key: NODE_ENV
+      - key: APP_ENV
         value: production
-      - key: NODE_VERSION
-        value: 24.13.0
+      - key: PYTHON_VERSION
+        value: 3.12.10
       - key: DATA_DIR
         value: /var/data
       - key: SKYTRUONG_API_KEY

@@ -1,0 +1,226 @@
+import asyncio
+import hashlib
+import hmac
+import re
+import secrets
+import sqlite3
+import time
+import unicodedata
+from .core import COOKIE, PRODUCTION, caregiver, digest, fail, json_response, now, text, uid
+
+
+def password_hash(password, salt):
+    # Node crypto.scrypt used the hexadecimal salt as a UTF-8 string, not decoded bytes.
+    return hashlib.scrypt(password.encode(), salt=salt.encode(), n=16384, r=8, p=1, dklen=64).hex()
+
+
+class Family:
+    def __init__(self, db):
+        self.db = db
+
+    def auth(self, request):
+        token = request.cookies.get(COOKIE, '')
+        if not re.fullmatch('[a-f0-9]{64}', token):
+            return None
+        args = (digest(token), int(time.time() * 1000))
+        account = self.db.one('SELECT a.* FROM account_sessions s JOIN accounts a ON a.id=s.account_id WHERE s.token=? AND s.expires>?', args)
+        if account:
+            return {'account': account, 'member': self.db.one("SELECT * FROM members WHERE account_id=? AND status='active'", (account['id'],))}
+        member = self.db.one("SELECT m.* FROM family_sessions s JOIN members m ON m.id=s.member_id WHERE s.token=? AND s.expires>? AND m.status='active'", args)
+        if not member:
+            return None
+        return {'member': member, 'account': self.db.one('SELECT * FROM accounts WHERE id=?', (member['account_id'],)) if member['account_id'] else None}
+
+    def info(self, principal):
+        account, member = principal.get('account'), principal.get('member')
+        user = {'id': (account or member)['id'], 'name': (account or member)['name'], 'anonymous': not bool(account)}
+        result = {'authenticated': True, 'loginRequired': True, 'user': user, 'member': None, 'family': None}
+        if not member:
+            return result
+        family = self.db.one('SELECT id,name,created FROM families WHERE id=?', (member['family_id'],))
+        if member['role'] == 'owner':
+            family['inviteCode'] = self.db.one('SELECT invite_code FROM families WHERE id=?', (member['family_id'],))['invite_code']
+        result.update(family=family, member={key: member[key] for key in ('id', 'name', 'relationship', 'role', 'status', 'family_id')})
+        result['member']['hasAccount'] = bool(account)
+        return result
+
+    def session(self, response, kind, principal_id):
+        token = secrets.token_hex(32)
+        moment = int(time.time() * 1000)
+        for table in ('family_sessions', 'account_sessions'):
+            self.db.run(f'DELETE FROM {table} WHERE expires<=?', (moment,))
+        table = 'account_sessions' if kind == 'account' else 'family_sessions'
+        self.db.run(f'INSERT INTO {table} VALUES (?,?,?)', (digest(token), principal_id, moment + 180 * 86400000))
+        response.set_cookie(COOKIE, token, max_age=180 * 86400, httponly=True, secure=PRODUCTION, samesite='strict', path='/')
+
+    def code(self):
+        while True:
+            code = ''.join(secrets.choice('ABCDEFGHJKLMNPQRSTUVWXYZ23456789') for _ in range(10))
+            if not self.db.one('SELECT id FROM families WHERE invite_code=?', (code,)):
+                return code
+
+    def find(self, code):
+        normalized = re.sub(r'[\s-]', '', code.upper()) if isinstance(code, str) else ''
+        return self.db.one('SELECT * FROM families WHERE invite_code=?', (normalized,)) if re.fullmatch('[A-Z2-9]{10}', normalized) else None
+
+    @staticmethod
+    def manage(member, owner_only=False):
+        if (member['role'] != 'owner') if owner_only else not caregiver(member):
+            fail(403, 'Bạn không có quyền quản lý thao tác này.')
+
+    def install(self, app, limiter):
+        from fastapi import Request
+
+        @app.get('/api/auth')
+        async def auth(request: Request):
+            principal = self.auth(request)
+            return self.info(principal) if principal else {'authenticated': False, 'loginRequired': True}
+
+        @app.post('/api/register')
+        async def register(request: Request):
+            limiter.check(request, 'auth')
+            data = request.state.payload
+            name, email, password = data.get('name'), data.get('email'), data.get('password')
+            email = email.strip().lower() if isinstance(email, str) else ''
+            if not text(name, 2, 60) or not text(email, 5, 254) or not re.fullmatch(r'\S+@[^\s@]+\.[^\s@]+', email) or not isinstance(password, str) or not 8 <= len(password) <= 128:
+                fail(400, 'Nhập tên, email hợp lệ và mật khẩu từ 8–128 ký tự.')
+            if self.db.one('SELECT id FROM accounts WHERE email=?', (email,)):
+                fail(409, 'Email đã được đăng ký. Hãy chọn Đăng nhập.')
+            salt = secrets.token_hex(16)
+            hashed = await asyncio.to_thread(password_hash, password, salt)
+            account_id = uid()
+            try:
+                self.db.run('INSERT INTO accounts VALUES (?,?,?,?,?)', (account_id, email, salt + ':' + hashed, name.strip(), now()))
+            except sqlite3.IntegrityError:
+                fail(409, 'Email đã được đăng ký. Hãy chọn Đăng nhập.')
+            response = json_response(self.info({'account': self.db.one('SELECT * FROM accounts WHERE id=?', (account_id,)), 'member': None}), 201)
+            self.session(response, 'account', account_id)
+            return response
+
+        @app.post('/api/login')
+        async def login(request: Request):
+            limiter.check(request, 'auth')
+            data = request.state.payload
+            email, password = data.get('email'), data.get('password')
+            if not isinstance(email, str) or len(email) > 254 or not isinstance(password, str) or len(password) > 128:
+                fail(400, 'Nhập email và mật khẩu.')
+            account = self.db.one('SELECT * FROM accounts WHERE email=?', (email.strip().lower(),))
+            salt, stored = account['password_hash'].split(':') if account else ('invalid-login-salt', '00' * 64)
+            hashed = await asyncio.to_thread(password_hash, password, salt)
+            if not account or not hmac.compare_digest(hashed, stored):
+                fail(401, 'Email hoặc mật khẩu chưa đúng.')
+            member = self.db.one("SELECT * FROM members WHERE account_id=? AND status='active'", (account['id'],))
+            response = json_response(self.info({'account': account, 'member': member}))
+            self.session(response, 'account', account['id'])
+            return response
+
+        @app.post('/api/join/preview')
+        async def preview(request: Request):
+            limiter.check(request, 'auth')
+            family = self.find(request.state.payload.get('code'))
+            if not family:
+                fail(404, 'Mã gia đình không đúng hoặc đã được thay đổi.')
+            return {'name': family['name']}
+
+        @app.post('/api/join')
+        async def join(request: Request):
+            limiter.check(request, 'auth')
+            data = request.state.payload
+            relationship = data.get('relationship', '')
+            relationship = relationship.strip() if isinstance(relationship, str) else ''
+            name = data.get('name')
+            name = name.strip() if isinstance(name, str) and name.strip() else relationship
+            family = self.find(data.get('code'))
+            if not family:
+                fail(404, 'Mã gia đình không đúng hoặc đã được thay đổi.')
+            if not text(name, 2, 60) or len(relationship) > 50:
+                fail(400, 'Nhập tên hoặc vai trò ít nhất 2 ký tự; tên tối đa 60 và vai trò tối đa 50 ký tự.')
+            existing = self.auth(request)
+            if existing and existing['member']:
+                fail(409, 'Bạn đang ở trong một gia đình. Đăng xuất trước khi dùng hồ sơ khác.')
+            member_id = uid()
+            account = existing['account'] if existing else None
+            account_id = account['id'] if account else None
+            with self.db.transaction():
+                if account_id:
+                    self.db.run("UPDATE members SET account_id=NULL WHERE account_id=? AND status='removed'", (account_id,))
+                self.db.run('INSERT INTO members(id,family_id,account_id,name,name_key,role,status,created,relationship) VALUES (?,?,?,?,?,?,?,?,?)', (member_id, family['id'], account_id, name, unicodedata.normalize('NFKC', name).lower(), 'member', 'active', now(), relationship))
+            response = json_response(self.info({'account': account, 'member': self.db.one('SELECT * FROM members WHERE id=?', (member_id,))}), 201)
+            if not account_id:
+                self.session(response, 'member', member_id)
+            return response
+
+        @app.post('/api/logout')
+        async def logout(request: Request):
+            token = request.cookies.get(COOKIE)
+            if token:
+                for table in ('family_sessions', 'account_sessions'):
+                    self.db.run(f'DELETE FROM {table} WHERE token=?', (digest(token),))
+            response = json_response({'ok': True})
+            response.delete_cookie(COOKIE, path='/', secure=PRODUCTION, samesite='strict')
+            return response
+
+        @app.post('/api/family')
+        async def create_family(request: Request):
+            principal = request.state.principal
+            if not principal['account']:
+                fail(403, 'Đăng ký tài khoản để tạo gia đình của bạn.')
+            if principal['member']:
+                fail(409, 'Bạn đã tham gia một gia đình.')
+            data = request.state.payload
+            name, relationship = data.get('name'), data.get('relationship', '')
+            relationship = relationship.strip() if isinstance(relationship, str) else ''
+            if not text(name, 2, 80) or len(relationship) > 50:
+                fail(400, 'Tên gia đình cần từ 2–80 ký tự; vai trò tối đa 50 ký tự.')
+            account, family_id, member_id = principal['account'], uid(), uid()
+            with self.db.transaction():
+                self.db.run("UPDATE members SET account_id=NULL WHERE account_id=? AND status='removed'", (account['id'],))
+                self.db.run('INSERT INTO families VALUES (?,?,?,?)', (family_id, name.strip(), self.code(), now()))
+                self.db.run('INSERT INTO members(id,family_id,account_id,name,name_key,role,status,created,relationship) VALUES (?,?,?,?,?,?,?,?,?)', (member_id, family_id, account['id'], account['name'], unicodedata.normalize('NFKC', account['name']).lower(), 'owner', 'active', now(), relationship))
+            return json_response(self.info({'account': account, 'member': self.db.one('SELECT * FROM members WHERE id=?', (member_id,))}), 201)
+
+        @app.get('/api/family')
+        async def get_family(request: Request):
+            member = request.state.member
+            members = [] if not member else self.db.all("SELECT id,name,relationship,role,status,created FROM members WHERE family_id=? AND status='active' ORDER BY created,rowid", (member['family_id'],)) if caregiver(member) else [{k: member[k] for k in ('id', 'name', 'relationship', 'role', 'status', 'created')}]
+            return {**self.info(request.state.principal), 'members': members}
+
+        @app.post('/api/family/code')
+        async def rotate(request: Request):
+            member = request.state.member
+            self.manage(member, True)
+            code = self.code()
+            self.db.run('UPDATE families SET invite_code=? WHERE id=?', (code, member['family_id']))
+            return {'inviteCode': code}
+
+        @app.patch('/api/family')
+        async def rename(request: Request):
+            member = request.state.member
+            self.manage(member, True)
+            name = request.state.payload.get('name')
+            if not text(name, 2, 80):
+                fail(400, 'Tên gia đình cần từ 2–80 ký tự.')
+            self.db.run('UPDATE families SET name=? WHERE id=?', (name.strip(), member['family_id']))
+            return self.info(request.state.principal)
+
+        @app.patch('/api/family/members/{member_id}')
+        async def member_action(member_id: str, request: Request):
+            member = request.state.member
+            self.manage(member)
+            target = self.db.one("SELECT * FROM members WHERE id=? AND family_id=? AND status='active'", (member_id, member['family_id']))
+            if not target:
+                fail(404, 'Không tìm thấy thành viên.')
+            if target['role'] == 'owner' or target['id'] == member['id'] or (target['role'] == 'admin' and member['role'] != 'owner'):
+                fail(403, 'Không được thay đổi chủ gia đình hoặc quyền của chính mình.')
+            action = request.state.payload.get('action')
+            if action == 'remove':
+                with self.db.transaction():
+                    self.db.run("UPDATE members SET status='removed' WHERE id=?", (target['id'],))
+                    self.db.run('DELETE FROM family_sessions WHERE member_id=?', (target['id'],))
+                    if target['account_id']:
+                        self.db.run('DELETE FROM account_sessions WHERE account_id=?', (target['account_id'],))
+            elif action in ('promote', 'demote') and member['role'] == 'owner':
+                self.db.run('UPDATE members SET role=? WHERE id=?', ('admin' if action == 'promote' else 'member', target['id']))
+            else:
+                fail(400, 'Thao tác không hợp lệ.')
+            return {'ok': True}

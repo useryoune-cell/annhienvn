@@ -1,0 +1,65 @@
+import math
+from datetime import date, timedelta
+from fastapi import Request
+from .core import caregiver, fail, json_response, now, today, uid, visible
+
+
+def valid_day(value):
+    if not isinstance(value, str) or len(value) != 10:
+        return False
+    try:
+        return date.fromisoformat(value).isoformat() == value
+    except ValueError:
+        return False
+
+
+def install(app, db):
+    @app.post('/api/health')
+    async def create(request: Request):
+        data, member = request.state.payload, request.state.member
+        kind, day = data.get('kind'), data.get('date')
+        name, unit, note = data.get('name', ''), data.get('unit', ''), data.get('note', '')
+        value, low, high, shared = data.get('value'), data.get('low'), data.get('high'), data.get('shared', False)
+        number = lambda x: type(x) in (int, float) and math.isfinite(x) and abs(x) <= 1e9
+        if kind not in ('mood', 'symptom', 'medicine', 'lab') or not valid_day(day) or day > today() or not isinstance(name, str) or len(name.strip()) > 100 or not isinstance(note, str) or len(note) > 1000 or not isinstance(unit, str) or len(unit) > 30 or type(shared) is not bool or any(n is not None and not number(n) for n in (value, low, high)):
+            fail(400, 'Thông tin sức khỏe chưa hợp lệ.')
+        if (kind == 'mood' and (not number(value) or value not in (1, 2, 3, 4, 5))) or (kind == 'symptom' and (not name.strip() or not number(value) or value not in (1, 2, 3))) or (kind == 'medicine' and not name.strip()) or (kind == 'lab' and (not name.strip() or value is None or not unit.strip() or (low is not None and high is not None and low > high))):
+            fail(400, 'Kiểm tra tên, mức đánh giá, giá trị và đơn vị.')
+        entry = dict(id=uid(), family_id=member['family_id'], member_id=member['id'], kind=kind, date=day, name='Tâm trạng' if kind == 'mood' else name.strip(), value=value, unit=unit.strip(), low=low, high=high, note=note.strip(), shared=int(shared), created=now())
+        db.run('INSERT INTO health_entries VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?)', tuple(entry.values()))
+        return json_response(entry, 201)
+
+    @app.delete('/api/health/{entry_id}')
+    async def delete(entry_id: str, request: Request):
+        member = request.state.member
+        if not db.run('DELETE FROM health_entries WHERE id=? AND family_id=? AND member_id=?', (entry_id, member['family_id'], member['id'])).rowcount:
+            fail(404, 'Không tìm thấy bản ghi của bạn.')
+        return {'ok': True}
+
+    @app.get('/api/health/mine')
+    async def mine(request: Request):
+        member = request.state.member
+        return db.all('SELECT * FROM health_entries WHERE family_id=? AND member_id=? ORDER BY date DESC,created DESC LIMIT 100', (member['family_id'], member['id']))
+
+    @app.get('/api/health/dashboard')
+    async def dashboard(request: Request):
+        member = request.state.member
+        if not caregiver(member):
+            fail(403, 'Chỉ chủ gia đình và admin được xem tổng quan.')
+        end = request.query_params.get('end', today())
+        if not valid_day(end):
+            fail(400, 'Ngày kết thúc chưa hợp lệ.')
+        start = request.query_params.get('start', (date.fromisoformat(end) - timedelta(days=29)).isoformat())
+        if not valid_day(start) or start > end or (date.fromisoformat(end) - date.fromisoformat(start)).days > 365:
+            fail(400, 'Chọn khoảng ngày hợp lệ, tối đa 366 ngày.')
+        members = db.all("SELECT id,name,relationship,role FROM members WHERE family_id=? AND status='active' ORDER BY created,rowid", (member['family_id'],))
+        member_id = request.query_params.get('member', 'all')
+        if member_id != 'all' and not any(m['id'] == member_id for m in members):
+            fail(404, 'Không tìm thấy thành viên.')
+        selected = members if member_id == 'all' else [m for m in members if m['id'] == member_id]
+        ids = {m['id'] for m in selected}
+        access, args = visible(member)
+        meals = db.all(f"SELECT meals.*,t.member_id,m.name AS member_name FROM meals JOIN threads t ON t.id=meals.thread_id JOIN members m ON m.id=t.member_id WHERE {access} AND m.status='active' AND meals.date BETWEEN ? AND ? ORDER BY meals.date,meals.created", (*args, start, end))
+        entries = db.all("SELECT h.*,m.name AS member_name FROM health_entries h JOIN members m ON m.id=h.member_id WHERE h.family_id=? AND (h.member_id=? OR h.shared=1) AND m.status='active' AND h.date BETWEEN ? AND ? ORDER BY h.date,h.created", (member['family_id'], member['id'], start, end))
+        threads = db.all(f"SELECT t.id,t.mode,t.title,t.member_id,m.name AS member_name,t.created FROM threads t JOIN members m ON m.id=t.member_id WHERE {access} AND m.status='active' AND substr(t.created,1,10) BETWEEN ? AND ? ORDER BY t.created DESC", (*args, start, end))
+        return dict(start=start, end=end, members=members, selected=selected, meals=[r for r in meals if r['member_id'] in ids], entries=[r for r in entries if r['member_id'] in ids], threads=[r for r in threads if r['member_id'] in ids])
