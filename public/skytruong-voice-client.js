@@ -66,7 +66,7 @@ export class SkyTruongVoice {
     const speech=Math.sqrt(sum/(view.byteLength/2))>.012;let binary='';for(const byte of new Uint8Array(bytes))binary+=String.fromCharCode(byte);const audio=btoa(binary);
     if(!this.turnActive){this.preRoll||=[];this.preRoll.push(audio);if(this.preRoll.length>6)this.preRoll.shift();this.speechHits=speech?(this.speechHits||0)+1:0;if(this.speechHits<2)return;this.interrupt();this.turnActive=true;this.turnFrames=0;this.silentFrames=0;this.onEvent({type:'input_audio_buffer.speech_started'});for(const chunk of this.preRoll)this.send({type:'input_audio_buffer.append',audio:chunk});this.preRoll=[];}
     else this.send({type:'input_audio_buffer.append',audio});
-    this.turnFrames++;this.silentFrames=speech?0:(this.silentFrames||0)+1;if(this.silentFrames>=15||this.turnFrames>=750)this.finishInput();
+    this.turnFrames++;this.silentFrames=speech?0:(this.silentFrames||0)+1;if(this.silentFrames>=25||this.turnFrames>=750)this.finishInput();
   }
   finishInput(auto=true){if(!this.realtimeNative||!this.turnActive)return;this.resetVad();this.send({type:'input_audio_buffer.commit'});this.onEvent({type:'input_audio_buffer.speech_stopped'});if(auto&&!this.cough)this.respond();}
   handle(raw){
