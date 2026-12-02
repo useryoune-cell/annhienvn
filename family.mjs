@@ -120,4 +120,5 @@ export function installFamily(app,db,production){
   else if(['promote','demote'].includes(action)&&req.member.role==='owner')db.prepare('UPDATE members SET role=? WHERE id=?').run(action==='promote'?'admin':'member',target.id);
   else return res.status(400).json({error:'Thao tác không hợp lệ.'});res.json({ok:true});
  });
+ return {authenticate:auth};
 }

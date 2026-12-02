@@ -2,6 +2,7 @@ import { testFamily } from './test-session.mjs';
 import { chromium, request } from '@playwright/test';
 import { mkdirSync, writeFileSync, readFileSync, existsSync } from 'node:fs';
 import assert from 'node:assert/strict';
+import WebSocket from 'ws';
 
 const base = process.env.TEST_URL || 'http://localhost:3218';
 const http = await request.newContext({ baseURL: base });
@@ -56,7 +57,7 @@ try {
   const test = await thread('medicine');
   const answer = await json(await http.post('/api/chat', { timeout: 150000, data: { threadId: test.id, text: 'Đây là đơn thuốc giả lập dùng kiểm thử. Đọc đúng hai thuốc, tra cứu nguy cơ khi dùng cùng nhau và dẫn nguồn, không chỉ định liều.', images: [{ name: 'don-thuoc-kiem-thu.png', data: prescription }] } }));
   assert.equal(answer.searched, true); assert.ok(answer.message.sources.length > 0); assert.match(answer.message.text, /warfarin/i); assert.match(answer.message.text, /aspirin/i);
-  await page.goto(base + '/?test=' + Date.now() + '#medicine'); await page.locator('#app-shell').waitFor({ state: 'visible' }); await page.locator('#tool-history .thread-button').filter({ hasText: 'Đây là đơn thuốc' }).click(); await page.locator('.source-link').first().waitFor(); await page.screenshot({ path: 'artifacts/prescription-result.png', fullPage: true });
+  await page.goto(base + '/?test=' + Date.now() + '#medicine'); await page.locator('#app-shell').waitFor({ state: 'visible' }); await page.locator('#tool-tab-details').click(); await page.locator('#tool-history .thread-button').filter({ hasText: 'Đây là đơn thuốc' }).click(); await page.locator('.source-link').first().waitFor(); await page.screenshot({ path: 'artifacts/prescription-result.png', fullPage: true });
  });
  const lab = await fixture('PHIẾU XÉT NGHIỆM KIỂM THỬ', ['ALT: 70 U/L — khoảng tham chiếu: 0–40 U/L.', 'HbA1c: 7.2 % — khoảng tham chiếu: 4.0–5.6 %.', 'Không có dữ liệu bệnh nhân thật.']);
  await check('Ảnh xét nghiệm → đọc số/đơn vị/khoảng tham chiếu — API thật', async () => {
@@ -75,7 +76,7 @@ try {
  await check('Hiển thị nội dung AI an toàn, không thực thi HTML nhúng', async () => {
   const test = await thread('companion');
   await json(await http.post('/api/transcripts', { data: { threadId: test.id, role: 'assistant', text: '<img src=x onerror="window.TEST_XSS=1"> **Nội dung thử** [link](javascript:alert(1))' } }), 201);
-  await page.goto(base + '/?test=' + Date.now() + '#companion'); await page.locator('#app-shell').waitFor({ state: 'visible' }); await page.locator('#tool-history .thread-button').first().click(); await page.locator('.message.assistant').waitFor();
+  await page.goto(base + '/?test=' + Date.now() + '#companion'); await page.locator('#app-shell').waitFor({ state: 'visible' }); await page.locator('#tool-tab-details').click(); await page.locator('#tool-history .thread-button').first().click(); await page.locator('.message.assistant').waitFor();
   assert.equal(await page.locator('.message-bubble img').count(), 0); assert.equal(await page.evaluate(() => window.TEST_XSS), undefined);
   assert.equal(await page.locator('.message-bubble a[href^="javascript:"]').count(), 0);
  });
@@ -92,18 +93,19 @@ try {
    }
   }
   await page.setViewportSize({ width: 390, height: 844 }); await page.goto(base + '/?test=' + Date.now() + '#companion'); await page.locator('#app-shell').waitFor({ state: 'visible' }); await page.locator('#font-size').click(); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true); await page.locator('#font-size').click();
-  await page.locator('#chat-prompts .prompt-chip').first().click(); assert.ok((await page.locator('#chat-input').inputValue()).length > 5);
+  assert.equal(await page.locator('#chat-prompts .prompt-chip').count(),0);
   await page.locator('.mobile-nav [data-page=history]').click(); await page.locator('[data-filter=medicine]').click();
   assert.ok(await page.locator('.history-card').count());
   await page.locator('.install-trigger').first().evaluate(button => button.click()); assert.equal(await page.locator('#install-dialog').isVisible(), true); await page.locator('#close-install').click();
   assert.deepEqual(errors, []);
  });
- await check('Kiểm tra Voice thật và hiển thị đúng thiếu cấu hình', async () => {
-  const options = await json(await http.get('/api/voice/options', { timeout: 150000 }));
-  const test = await thread('companion');
-  const response = await http.post('/api/voice/session', { timeout: 150000, data: { threadId: test.id, voice: 'Trúc Ly' } }); const result = await response.json();
-  if (response.ok()) { checks.push({ name: 'Tạo phiên Voice thật', status: 'PASS', note: 'Chưa kiểm thử hội thoại âm thanh thực tế.' }); }
-  else { assert.ok(['tts_key_required','service_scope_denied','scope_denied'].includes(result.code), JSON.stringify(result)); checks.push({ name: 'Hội thoại Voice thật / nhận xét tiếng ho', status: 'BLOCKED', code: result.code, note: result.error }); assert.equal(options.needsTts, true); }
+ await check('Realtime proxy: kiểm tra kết nối nhà cung cấp thật', async () => {
+  const options=await json(await http.get('/api/voice/options'));assert.equal(options.transport,'realtime_proxy');assert.equal(options.configuredVoice,'marin');
+  const test=await thread('companion');const session=await json(await http.post('/api/voice/session',{data:{threadId:test.id,voice:'marin'}}));
+  const cookie=(await http.storageState()).cookies.map(c=>c.name+'='+c.value).join('; ');
+  const result=await new Promise(resolve=>{const url=new URL(session.url,base);url.protocol=url.protocol==='https:'?'wss:':'ws:';const socket=new WebSocket(url,{headers:{Cookie:cookie,Origin:base}});let settled=false;const done=value=>{if(settled)return;settled=true;clearTimeout(timer);socket.close();resolve(value);};const timer=setTimeout(()=>done({code:'timeout'}),20000);socket.on('message',bytes=>{const event=JSON.parse(bytes);if(event.type==='session.updated')done({connected:true});else if(event.type==='error')done({code:event.error?.code});});socket.on('error',()=>done({code:'connection_error'}));socket.on('close',()=>done({code:'connection_closed'}));});
+  if(result.connected)checks.push({name:'Realtime thật',status:'PASS',note:'Đã cấu hình phiên; chưa thử micro/loa thật.'});
+  else{assert.ok(['scope_denied','invalid_api_key','rate_limit','provider_unavailable'].includes(result.code),JSON.stringify(result));checks.push({name:'Realtime thật',status:'BLOCKED',code:result.code,note:'Nhà cung cấp chưa cho phép phiên hoạt động.'});}
  });
 } catch (error) {
  console.error(error); process.exitCode = 1;

@@ -17,6 +17,10 @@ services:
         sync: false
       - key: SKYTRUONG_CHAT_MODEL
         value: gpt-6.2-sol
+      - key: SKYTRUONG_VOICE_ID
+        value: marin
+      - key: SKYTRUONG_REALTIME_NOISE_REDUCTION
+        value: far_field
     disk:
       name: care-history
       mountPath: /var/data

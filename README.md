@@ -51,14 +51,14 @@ Xem `.env.example`. Tất cả khóa chỉ ở backend, không dùng tiền tố
 | --- | --- |
 | `SKYTRUONG_API_KEY` | Khóa dùng chat, ảnh và research |
 | `SKYTRUONG_CHAT_MODEL` | Mặc định `gpt-6.2-sol` |
-| `SKYTRUONG_VOICE_API_KEY` | Khóa Voice Chat riêng; bỏ trống thì thử khóa chính |
-| `SKYTRUONG_TTS_API_KEY` | Chỉ thêm cho khóa Realtime legacy theo luồng hai khóa |
-| `SKYTRUONG_VOICE_ID` | ID preset giọng thật, lấy từ danh sách voices; không tự đặt tên giọng |
+| `SKYTRUONG_VOICE_API_KEY` | Tùy chọn khóa Realtime riêng; bỏ trống dùng khóa chính |
+| `SKYTRUONG_VOICE_ID` | Giọng Realtime, mặc định `marin` |
+| `SKYTRUONG_REALTIME_NOISE_REDUCTION` | `far_field` (mặc định) hoặc `near_field` |
 | `DATA_DIR` | Nơi lưu SQLite và file, mặc định `./data` |
 
-Đã xác minh khóa hiện tại dùng được `/models`, chat, ảnh và `/responses` + `web_search` có dẫn nguồn. `/voice/capabilities` hoạt động. `/voice/voices` trả `service_scope_denied` và tạo phiên trả `tts_key_required`. Muốn voice thật hoạt động, phải bổ sung khóa TTS phù hợp hoặc thay bằng khóa Voice Chat có scope `voice`. Không suy ra khả năng chẩn đoán tiếng ho từ việc API nhận được audio.
+Đường Voice hiện dùng WebSocket trực tiếp `wss://api.skytruong.com/v1/realtime?model=gpt-realtime-2.1` với Bearer key ở máy chủ, PCM16 mono 24 kHz vào/ra và giọng `marin`. Trình duyệt dùng vé dùng một lần để nối qua WebSocket cùng website; không nhận API key. Không gọi `/voice/sessions`, `/voice/voices` hoặc yêu cầu khóa TTS riêng cho luồng này. Chi tiết: [cấu hình Voice Realtime](docs/SKYTRUONG_REALTIME.md).
 
-Tham khảo tài liệu nhà cung cấp: https://app.skytruong.com/docs/voice-chat (cần đăng nhập). SDK trong `public/skytruong-voice-client.js` lấy từ tích hợp sẵn của dự án bên cạnh; chỉnh lại để chờ `session.updated`, dùng AudioWorklet cùng origin và giữ âm thanh ho khi ghi riêng.
+Đối chiếu theo tài liệu cấu hình Sora do người dùng cung cấp ngày 02/12/2026; đây là tài liệu cho một phiên bản Sora, chưa phải tài liệu công khai chính thức của SkyTruong. Chạy `npm run check:voice` để thử bắt tay/cấu hình phiên mà không mở micro/camera. Lần thử thật với khóa hiện tại trả HTTP 403 `scope_denied`; chưa xác nhận micro/loa thật. Lỗi quyền cần kiểm tra với SkyTruong, không tự quy thành thiếu TTS. Không suy ra khả năng chẩn đoán tiếng ho từ việc API nhận được audio.
 
 ## Deploy Render từ GitHub
 

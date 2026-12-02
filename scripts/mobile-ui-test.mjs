@@ -20,6 +20,8 @@ try{
   for(const mode of ['home','meals','companion','medicine','family','history']){
    await page.goto(base+'/#'+mode);await page.locator('#page-'+(['meals','companion','medicine'].includes(mode)?'tool':mode)).waitFor({state:'visible'});
    assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,`Overflow ${width}/${mode}`);
+   if(['meals','companion','medicine'].includes(mode)){assert.equal(await page.locator('.mobile-tool-tabs').count(),0);assert.equal(await page.locator('.chat-header #tool-tab-details').isVisible(),true);assert.equal(await page.locator('.app-footer').isVisible(),false);}
+   if(mode==='companion'){assert.equal(await page.locator('#chat-voice-open').isVisible(),true);await page.locator('#chat-voice-open').click();assert.equal(await page.locator('#voice-start').isVisible(),true);await page.locator('#tool-tab-chat').evaluate(b=>b.click());}
    if(width<=700&&['meals','companion','medicine'].includes(mode)){await page.locator('#tool-tab-details').click();assert.equal(await page.locator('.tool-details').isVisible(),true);assert.equal(await page.evaluate(()=>document.documentElement.scrollWidth<=innerWidth),true,`Details overflow ${width}/${mode}`);await page.locator('#tool-tab-chat').click();}
    if(width===390||width===1440)await page.screenshot({path:`${dir}/${width}-${mode}.png`,fullPage:true});
   }

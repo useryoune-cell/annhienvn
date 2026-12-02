@@ -22,7 +22,7 @@ try {
  await page.locator('.main-nav [data-page=meals]').click();
  await page.screenshot({ path: 'artifacts/desktop-meals.png', fullPage: true });
  await page.locator('#image-input').setInputFiles('anh1.jpg'); await page.locator('.preview-image').waitFor();
- await page.locator('#meal-portion').selectOption('0.5');
+ await page.locator('#tool-tab-details').click();await page.locator('#meal-portion').selectOption('0.5');await page.locator('#tool-tab-chat').click();
  await page.locator('#chat-input').fill('Đây là ảnh bảng tính năng, không phải ảnh đồ ăn. Nói rõ ảnh không phải bữa ăn trong một câu.');
  const chatResponse = page.waitForResponse(r => r.url().endsWith('/api/chat') && r.request().method() === 'POST', { timeout: 150000 });
  await page.locator('#send-button').click(); const response = await chatResponse;
@@ -34,9 +34,9 @@ try {
  createdThreads.push(threadId);
  const meal = mealState.meals.find(m => m.thread_id === threadId); assert.equal(meal.portion, .5);
  await page.reload(); await page.locator('#app-shell').waitFor({ state: 'visible' });
- await page.locator('#tool-history .thread-button').first().click(); await page.locator('.message.assistant').waitFor();
+ await page.locator('#tool-tab-details').click();await page.locator('#tool-history .thread-button').first().click(); await page.locator('.message.assistant').waitFor();
  assert.equal(await page.locator('.message-images img').count(), 1);
- await page.locator('#meal-portion').selectOption('0.75'); await page.locator('#save-portion').click();
+ await page.locator('#tool-tab-details').click();await page.locator('#meal-portion').selectOption('0.75'); await page.locator('#save-portion').click();
  await page.locator('#toast').filter({ hasText: 'Đã cập nhật mức ăn' }).waitFor();
  const updatedMeals = await context.request.get(base + '/api/state').then(r => r.json()); assert.equal(updatedMeals.meals.find(m => m.id === meal.id).portion, .75);
  await context.request.delete(base + '/api/threads/' + threadId);
