@@ -1,5 +1,5 @@
 import { SkyTruongVoice } from './skytruong-voice-client.js';
-import { renderHealth, stopCameraPulse } from './health.js';
+import { renderHealth, stopCameraPulse, stopHealthEvents } from './health.js';
 import { createReader } from './read-aloud.js';
 
 const $ = selector => document.querySelector(selector);
@@ -100,6 +100,7 @@ function markdown(parent, text) {
 function showLogin() {
  reader.stop();
  stopCameraPulse();
+ stopHealthEvents();
  clearTimeout(toastTimeout);$('#toast').hidden=true;resetJoinFlow();
  state.auth=null;state.familyData=null;state.historyMember='all';
  if (state.voice) void stopVoice();
@@ -438,20 +439,32 @@ async function stopVoice() {
  const assessment = client?.takeAnalysisAudio();
  client?.close();
  $('#voice-orb').classList.remove('active'); $('#voice-start').hidden = false; $('#cough-start').hidden = false; $('#voice-active-controls').hidden = true; $('#cough-analyze').hidden = true; $('#mobile-voice-bar').hidden = true;
- $('#voice-select').disabled = false; $('#record-consent').disabled = false; $('#voice-start').disabled = true; $('#cough-start').disabled = true; $('#new-conversation').disabled = false; $('#delete-conversation').disabled = !state.thread; $('#voice-status').textContent = 'Đang phân tích âm thanh…'; $('#chat-subtitle').textContent = 'Người bạn chăm sóc mỗi ngày';
- if (assessment && threadId) {
-  try {
-   const data = await post('/health/audio-assessment', {threadId,audio:assessment.audio,consent:true});
-   const labels = {cough:'tiếng giống ho',hoarse_voice:'khàn giọng',labored_breathing:'thở gấp'};
-   const possible = Object.entries(labels).filter(([key])=>data.result[key]==='possible').map(([,label])=>label);
-   if (data.result.quality==='poor') toast('Âm thanh chưa đủ rõ để nhận xét; Hiếu AI không lưu bản ghi.');
-   else if (possible.length) toast(`Có nghi vấn ${possible.join(', ')} trong đoạn âm. Đã chia sẻ nhận xét với chủ gia đình/admin; Hiếu AI không lưu bản ghi.`);
-   else toast('Chưa nghe rõ dấu hiệu nghi vấn trong đoạn mẫu; điều này không loại trừ triệu chứng. Hiếu AI không lưu bản ghi.');
-  } catch (error) { toast(error.message, true); }
- } else if (client) toast('Chưa có đủ âm thanh để phân tích; Hiếu AI không lưu bản ghi.');
+ $('#voice-select').disabled = false; $('#record-consent').disabled = false; $('#voice-start').disabled = true; $('#cough-start').disabled = true; $('#new-conversation').disabled = false; $('#delete-conversation').disabled = !state.thread; $('#voice-status').textContent = 'Phiên đã kết thúc'; $('#chat-subtitle').textContent = 'Người bạn chăm sóc mỗi ngày';
+ if (assessment && threadId) void queueAudioAssessment(assessment,threadId);
+ else if (client) toast('Chưa có đủ âm thanh để phân tích; Hiếu AI không lưu bản ghi.');
  await Promise.allSettled([...state.pendingSaves]);
  $('#voice-status').textContent = 'Phiên đã kết thúc'; state.voiceStopping = false; state.cough = false; $('#voice-start').disabled = false; $('#cough-start').disabled = false;
  if (!$('#app-shell').hidden) await refreshState().catch(() => {});
+}
+
+async function queueAudioAssessment(assessment, threadId) {
+ try {
+  const queued = await post('/health/audio-assessment', {threadId,audio:assessment.audio,consent:true});
+  assessment.audio = '';
+  for (let attempt=0;attempt<45;attempt++) {
+   await new Promise(resolve=>setTimeout(resolve,2000));
+   const data=await api('/health/audio-assessment/'+queued.jobId);
+   if(data.status==='queued')continue;
+   if(data.status==='error')throw Error(data.error||'Chưa phân tích được âm thanh.');
+   const labels={cough:'tiếng giống ho',hoarse_voice:'khàn giọng',labored_breathing:'thở gấp'};
+   const possible=Object.entries(labels).filter(([key])=>data.result[key]==='possible').map(([,label])=>label);
+   if(data.result.quality==='poor')toast('Đoạn âm chưa đủ rõ để nhận xét; Hiếu AI không lưu bản ghi.');
+   else if(possible.length)toast(`Sau cuộc Voice, AI nhận thấy nghi vấn ${possible.join(', ')}. Chủ gia đình/admin đã nhận thông tin; Hiếu AI không lưu âm thanh.`);
+   else toast('AI chưa nghe rõ dấu hiệu nghi vấn trong đoạn mẫu; kết quả không loại trừ triệu chứng.');
+   return;
+  }
+  throw Error('Phân tích âm thanh quá lâu. Hãy kiểm tra lại sau.');
+ } catch(error) { assessment.audio=''; if(!$('#app-shell').hidden)toast(error.message,true); }
 }
 
 $$('[data-auth]').forEach(button=>button.addEventListener('click',()=>authTab(button.dataset.auth)));

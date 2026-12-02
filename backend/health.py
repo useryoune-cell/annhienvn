@@ -1,11 +1,14 @@
 import math
+import asyncio
 import base64
 import binascii
 import json
 import os
 import re
+import time
 from datetime import date, timedelta
 from fastapi import Request
+from fastapi.responses import StreamingResponse
 from .care import ProviderError
 from .core import caregiver, fail, json_response, now, today, uid, visible
 from .persona import ADDRESS_SELF, address_for
@@ -22,6 +25,25 @@ def valid_day(value):
 
 
 def install(app, db, care, limiter):
+    jobs = {}
+    running = set()
+    background_tasks = set()
+
+    async def run_audio_assessment(job_id, raw, family_id, member_id):
+        try:
+            result = await analyze_pcm(raw)
+            flags = [label for label in LABELS if result[label] == 'possible']
+            if flags:
+                db.run('INSERT INTO audio_observations VALUES (?,?,?,?,?,?,?,?)',
+                       (uid(), family_id, member_id, today(), json.dumps(flags),
+                        'Nhãn âm học do AI nhận xét; chưa được người nghe xác nhận.', result['quality'], now()))
+            jobs[job_id].update(status='done', result=result, sharedWithAdmin=bool(flags))
+        except Exception:
+            jobs[job_id].update(status='error', error='SkyTruong chưa phân tích được đoạn âm thanh.')
+        finally:
+            raw = b''
+            running.discard(job_id)
+
     @app.post('/api/health/audio-assessment')
     async def audio_assessment(request: Request):
         limiter.check(request, 'audio_assessment', 4, 60)
@@ -36,17 +58,53 @@ def install(app, db, care, limiter):
             fail(400, 'Đoạn âm thanh không hợp lệ.')
         if not 24_000 <= len(raw) <= 2_880_000 or len(raw) % 2:
             fail(400, 'Cần từ 0,5 đến 60 giây PCM16 24 kHz.')
-        try:
-            result = await analyze_pcm(raw)
-        except Exception:
-            fail(502, 'Chưa phân tích được âm thanh; bản ghi đã được bỏ, vui lòng thử lại.')
-        finally:
-            raw = b''
-        flags = [label for label in LABELS if result[label] == 'possible']
-        if flags:
-            db.run('INSERT INTO audio_observations VALUES (?,?,?,?,?,?,?,?)',
-                   (uid(), member['family_id'], member['id'], today(), json.dumps(flags), 'Nhãn âm học do AI nhận xét; chưa được người nghe xác nhận.', result['quality'], now()))
-        return {'result': result, 'sharedWithAdmin': bool(flags), 'audioStored': False}
+        for old_id, item in list(jobs.items()):
+            if item['created'] < time.monotonic() - 600 and old_id not in running:
+                del jobs[old_id]
+        if len(running) >= 20:
+            fail(429, 'Hệ thống đang phân tích nhiều lượt Voice. Vui lòng thử lại.')
+        job_id = uid()
+        jobs[job_id] = {'family_id': member['family_id'], 'member_id': member['id'],
+                        'created': time.monotonic(), 'status': 'queued'}
+        running.add(job_id)
+        task = asyncio.create_task(run_audio_assessment(job_id, raw, member['family_id'], member['id']))
+        background_tasks.add(task)
+        task.add_done_callback(background_tasks.discard)
+        return json_response({'jobId': job_id, 'status': 'queued', 'audioStored': False}, 202)
+
+    @app.get('/api/health/audio-assessment/{job_id}')
+    async def audio_assessment_status(job_id: str, request: Request):
+        member = request.state.member
+        job = jobs.get(job_id)
+        if not job or job['family_id'] != member['family_id'] or job['member_id'] != member['id']:
+            fail(404, 'Không tìm thấy lượt phân tích.')
+        return {key: job[key] for key in ('status', 'result', 'sharedWithAdmin', 'error') if key in job}
+
+    @app.get('/api/health/audio-observations/events')
+    async def audio_observation_events(request: Request):
+        member = request.state.member
+        if not caregiver(member):
+            fail(403, 'Chỉ chủ gia đình và admin được nhận cập nhật.')
+        family_id, member_id = member['family_id'], member['id']
+
+        async def events():
+            latest = db.one('SELECT created,id FROM audio_observations WHERE family_id=? ORDER BY created DESC,id DESC LIMIT 1', (family_id,))
+            cursor = (latest['created'], latest['id']) if latest else ('', '')
+            yield ': connected\n\n'
+            while not await request.is_disconnected():
+                current = db.one("SELECT role,status,family_id FROM members WHERE id=?", (member_id,))
+                if not current or current['status'] != 'active' or current['family_id'] != family_id or current['role'] not in ('owner', 'admin'):
+                    return
+                rows = db.all('SELECT created,id FROM audio_observations WHERE family_id=? AND (created>? OR (created=? AND id>?)) ORDER BY created,id LIMIT 20',
+                              (family_id, cursor[0], cursor[0], cursor[1]))
+                for row in rows:
+                    cursor = (row['created'], row['id'])
+                    yield 'event: observation\ndata: ' + json.dumps({'id': row['id']}) + '\n\n'
+                await asyncio.sleep(2)
+                if not rows:
+                    yield ': keepalive\n\n'
+
+        return StreamingResponse(events(), media_type='text/event-stream', headers={'Cache-Control': 'no-store', 'X-Accel-Buffering': 'no'})
 
     @app.post('/api/health/camera-pulse/explain')
     async def explain_camera_pulse(request: Request):

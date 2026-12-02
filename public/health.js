@@ -8,6 +8,8 @@ const moods=['','Rất buồn','Buồn','Bình thường','Vui','Rất vui'];
 const fmt=n=>Number(n.toFixed(2)).toLocaleString('vi-VN');
 const colors=['#25816a','#8a65ad','#ce7639','#3979aa','#b44e72','#667d26'];
 let version=0;
+let healthEvents=null;
+export function stopHealthEvents(){healthEvents?.close();healthEvents=null;}
 function table(headers,rows){const wrap=el('div','','health-table-scroll');wrap.tabIndex=0;wrap.setAttribute('role','region');wrap.setAttribute('aria-label','Bảng dữ liệu, cuộn ngang để xem đầy đủ');const t=el('table'),head=el('thead'),tr=el('tr');for(const h of headers){const th=el('th',h);th.scope='col';tr.append(th);}head.append(tr);t.append(head);const body=el('tbody');for(const row of rows){const r=el('tr');for(const cell of row){const td=el('td');cell instanceof Node?td.append(cell):td.textContent=cell??'—';r.append(td);}body.append(r);}t.append(body);wrap.append(t);if(!rows.length)wrap.append(el('p','Chưa cập nhật dữ liệu trong khoảng ngày này.','muted'));else wrap.prepend(el('p','↔ Vuốt ngang bảng để xem đủ thông tin.','tiny'));return wrap;}
 function card(title){const n=el('section','','panel health-card');n.append(el('h3',title));return n;}
 function chart(title,series,max,unit){
@@ -24,6 +26,7 @@ function chart(title,series,max,unit){
 function daily(rows,members,get){return members.map(m=>{const groups=new Map();for(const row of rows.filter(r=>r.member_id===m.id)){const v=get(row);if(v===null)continue;const a=groups.get(row.date)||[];a.push(v);groups.set(row.date,a);}return{name:m.name,points:[...groups].map(([date,a])=>({date,value:a.reduce((x,y)=>x+y,0)/a.length}))};}).filter(s=>s.points.length);}
 function symptomCounts(rows,members){return members.map(m=>{const groups=new Map();for(const r of rows.filter(r=>r.member_id===m.id&&r.kind==='symptom'))groups.set(r.date,(groups.get(r.date)||0)+1);return{name:m.name,points:[...groups].map(([date,value])=>({date,value}))};}).filter(s=>s.points.length);}
 export async function renderHealth({auth,api,post,toast,navigate}){
+ stopHealthEvents();
  stopCameraPulse();
  const tick=++version;let host=document.querySelector('#family-health');if(!host){host=el('div','','family-health');host.id='family-health';document.querySelector('#page-family').insertBefore(host,document.querySelector('#existing-family-grid'));}host.replaceChildren();host.hidden=!auth.member;if(!auth.member)return;
  const intro=card('🌿 Sức khỏe gia đình');intro.append(el('p','Ghi nhận đều đặn để người thân hiểu và chăm sóc nhau hơn. Dữ liệu tự khai, không phải kết luận chẩn đoán.','muted'));host.append(intro);
@@ -52,6 +55,11 @@ export async function renderHealth({auth,api,post,toast,navigate}){
    const sources=card('📂 Hội thoại và tài liệu gốc được phép xem');sources.append(el('p','Mở bản gốc để xem ảnh bữa ăn, đơn thuốc, xét nghiệm và nguồn tra cứu. Chat chưa được tự chuyển thành chẩn đoán hoặc chỉ số.','tiny'),table(['Thời gian','Thành viên','Bản gốc'],data.threads.map(r=>[r.created.slice(0,10),r.member_name,link(r)])));result.append(sources);
   }catch(e){if(current===request)result.replaceChildren(el('p',e.message,'health-attention'));}};
   filters.onsubmit=e=>{e.preventDefault();void loadDashboard();};await loadDashboard();
+  if(typeof EventSource==='function'){
+   healthEvents=new EventSource('/api/health/audio-observations/events');
+   healthEvents.addEventListener('observation',()=>{toast('Có nghi vấn âm thanh mới trong bảng sức khỏe gia đình.');void loadDashboard();});
+   healthEvents.onopen=()=>{void loadDashboard();};
+  }
  }else intro.append(el('p','Chủ gia đình và admin xem được những bản ghi bạn chọn chia sẻ.','tiny'));
  try{await loadMine();}catch(e){mine.append(el('p',e.message));}
 }

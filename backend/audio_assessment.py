@@ -44,7 +44,9 @@ def parse_assessment(text):
 
 
 async def analyze_pcm(raw):
-    key = os.getenv('SKYTRUONG_VOICE_API_KEY') or os.getenv('SKYTRUONG_API_KEY')
+    # A second key can be scoped to post-call analysis. The Voice key remains a fallback
+    # because some chat-only keys do not have Realtime WebSocket permission.
+    key = os.getenv('SKYTRUONG_AUDIO_ANALYSIS_API_KEY') or os.getenv('SKYTRUONG_VOICE_API_KEY') or os.getenv('SKYTRUONG_API_KEY')
     if not key:
         raise RuntimeError('Voice API key is missing')
     async with asyncio.timeout(90):

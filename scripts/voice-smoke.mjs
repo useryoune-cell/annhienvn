@@ -14,8 +14,9 @@ await page.route('**/api/voice/session', route => {
 });
 await page.route('**/api/health/audio-assessment', route => {
  const payload=route.request().postDataJSON();assessments.push(payload);
- return route.fulfill({json:{result:{quality:'poor',cough:'uncertain',hoarse_voice:'uncertain',labored_breathing:'uncertain',evidence:'Mẫu kiểm thử'},sharedWithAdmin:false,audioStored:false}});
+ return route.fulfill({status:202,json:{jobId:'test-voice-job',status:'queued',audioStored:false}});
 });
+await page.route('**/api/health/audio-assessment/*',route=>route.fulfill({json:{status:'done',result:{quality:'poor',cough:'uncertain',hoarse_voice:'uncertain',labored_breathing:'uncertain',evidence:'Mẫu kiểm thử'},sharedWithAdmin:false}}));
 await page.routeWebSocket(/\/api\/voice\/realtime\?token=/, socket => {
  const send = event => socket.send(JSON.stringify(event)); let receivedAudio = false;
  setTimeout(() => send({ type: 'session.updated' }), 100);
@@ -42,7 +43,8 @@ try {
  await page.locator('#record-consent').check(); await page.locator('#voice-start').click();
  await page.waitForFunction(()=>!document.querySelector('#voice-active-controls').hidden);
  await page.locator('.message.assistant').waitFor(); await page.locator('.message.user').waitFor();
- await page.locator('#mobile-voice-stop').click(); await page.waitForFunction(()=>document.querySelector('#voice-status').textContent==='Phiên đã kết thúc');
+ const queued=page.waitForResponse(response=>response.url().endsWith('/api/health/audio-assessment')&&response.request().method()==='POST');
+ await page.locator('#mobile-voice-stop').click(); await queued; await page.waitForFunction(()=>document.querySelector('#voice-status').textContent==='Phiên đã kết thúc');
  const thread = await context.request.get(base + '/api/threads/' + createdThreads[0]).then(r => r.json());
  assert.equal(thread.messages.length, 2); assert.equal(thread.files.filter(f => f.mime.startsWith('audio/')).length, 0);
  assert.equal(assessments.length,1);assert.equal(assessments[0].consent,true);assert.ok(Buffer.from(assessments[0].audio,'base64').length>=24000);
