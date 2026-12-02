@@ -257,7 +257,7 @@ function authTab(mode){
  $$('[data-auth-panel]').forEach(panel=>{panel.hidden=panel.dataset.authPanel!==mode;});$('#login-error').textContent='';
  if(mode==='join')resetJoinFlow();
 }
-function resetJoinFlow(){state.joinCode=null;$('#join-code-form').hidden=false;$('#join-form').hidden=true;$('#join-name').value='';$('#join-relationship').value='';}
+function resetJoinFlow(){state.joinCode=null;$('#join-code-form').hidden=false;$('#join-form').hidden=true;$('#join-name').value='';$('#join-relationship').value='';$('#join-address').value='';}
 async function bootstrapAuth(){
  const auth=await api('/auth');state.auth=auth;
  if(!auth.authenticated){showLogin();return;}
@@ -273,8 +273,10 @@ async function refreshFamily(){
  }
  $('#family-title').textContent=data.family.name;$('#family-breadcrumb').textContent=data.family.name;
  $('#family-role-label').textContent=`Bạn là ${data.member.name} · ${roleName(data.member.role)}`;
+ $('#voice-speaker').textContent=`Đang trò chuyện với ${data.member.name}. Hiếu AI sẽ gọi là “${data.member.address||'bạn'}”. Nếu người khác cầm máy, hãy vào đúng hồ sơ của họ trước khi bật mic.`;
  $('#family-shortcut').textContent=data.member.name.split(/\s+/).slice(-2).map(n=>n[0]).join('').toUpperCase();
  $('#my-family-profile').replaceChildren(element('h3','',data.member.name),element('p','muted',[data.member.relationship,roleName(data.member.role)].filter(Boolean).join(' · ')),element('p','tiny',data.member.hasAccount?'Bạn đăng nhập lại bằng email và mật khẩu.':'Đây là hồ sơ ẩn danh được ghi nhớ trên thiết bị. Đổi máy hoặc đăng xuất sẽ cần vào lại bằng mã và tạo hồ sơ mới.'));
+ $('#profile-relationship').value=data.member.relationship||'';$('#profile-address').value=data.member.address||'bạn';
  $('#invite-panel').hidden=data.member.role!=='owner';$('#family-invite-code').textContent=data.family.inviteCode||'';$('#family-name-input').value=data.family.name;
  const canManage=['owner','admin'].includes(data.member.role);$('#members-title').textContent=canManage?'Thành viên gia đình':'Hồ sơ thành viên';
  $('#member-count').textContent=`${data.members.filter(m=>m.status==='active').length} đang hoạt động`;
@@ -482,7 +484,7 @@ $$('[data-auth]').forEach(button=>button.addEventListener('click',()=>authTab(bu
 for(const mode of ['register','join','login']){
  $('#'+mode+'-form').addEventListener('submit',async event=>{
   event.preventDefault();const button=event.currentTarget.querySelector('button[type=submit]');button.disabled=true;$('#login-error').textContent='';
-  const payload=mode==='register'?{name:$('#register-name').value,email:$('#register-email').value,password:$('#register-password').value}:mode==='join'?{code:state.joinCode,name:$('#join-name').value,relationship:$('#join-relationship').value}:{email:$('#login-email').value,password:$('#password').value};
+  const payload=mode==='register'?{name:$('#register-name').value,email:$('#register-email').value,password:$('#register-password').value}:mode==='join'?{code:state.joinCode,name:$('#join-name').value,relationship:$('#join-relationship').value,address:$('#join-address').value}:{email:$('#login-email').value,password:$('#password').value};
   try{await post('/'+mode,payload);$('#password').value='';$('#register-password').value='';if(mode!=='login')history.replaceState(null,'','#home');await bootstrapAuth();}catch(error){$('#login-error').textContent=error.message;}finally{button.disabled=false;}
  });
 }
@@ -490,13 +492,14 @@ $('#logout').addEventListener('click',()=>void signOut());$('#family-logout').ad
 $('#join-code-form').addEventListener('submit',async event=>{event.preventDefault();const button=event.currentTarget.querySelector('button[type=submit]');button.disabled=true;$('#login-error').textContent='';try{const code=$('#join-code').value;const family=await post('/join/preview',{code});state.joinCode=code;$('#join-family-label').textContent=`Tham gia ${family.name}`;$('#join-code-form').hidden=true;$('#join-form').hidden=false;$('#join-name').focus();}catch(error){$('#login-error').textContent=error.message;}finally{button.disabled=false;}});
 $('#join-back').addEventListener('click',()=>{resetJoinFlow();$('#login-error').textContent='';});
 $('#join-from-app').addEventListener('click',()=>{$('#app-shell').hidden=true;$('#login-screen').hidden=false;$('#auth-entry').hidden=false;authTab('join');});
-$('#create-family-form').addEventListener('submit',async event=>{event.preventDefault();const button=event.currentTarget.querySelector('button[type=submit]');button.disabled=true;$('#create-family-error').textContent='';try{await post('/family',{name:$('#create-family-name').value,relationship:$('#create-family-relationship').value});await bootstrapAuth();await navigate('family');toast('Đã tạo gia đình. Bạn có thể sao chép mã để mời người thân.');}catch(error){$('#create-family-error').textContent=error.message;}finally{button.disabled=false;}});
+$('#create-family-form').addEventListener('submit',async event=>{event.preventDefault();const button=event.currentTarget.querySelector('button[type=submit]');button.disabled=true;$('#create-family-error').textContent='';try{await post('/family',{name:$('#create-family-name').value,relationship:$('#create-family-relationship').value,address:$('#create-family-address').value});await bootstrapAuth();await navigate('family');toast('Đã tạo gia đình. Bạn có thể sao chép mã để mời người thân.');}catch(error){$('#create-family-error').textContent=error.message;}finally{button.disabled=false;}});
 $('#family-shortcut').addEventListener('click',()=>void navigate('family').catch(e=>toast(e.message,true)));
 $('#family-refresh').addEventListener('click',()=>void refreshFamily().catch(e=>toast(e.message,true)));
 $('#history-member').addEventListener('change',event=>{state.historyMember=event.target.value;renderHistory();});
 $('#copy-family-code').addEventListener('click',async()=>{try{await navigator.clipboard.writeText(state.familyData.family.inviteCode);toast('Đã sao chép mã gia đình.');}catch{toast('Mã gia đình: '+state.familyData.family.inviteCode);}});
 $('#rotate-family-code').addEventListener('click',async()=>{if(!confirm('Đổi mã mời? Mã cũ sẽ không nhận thêm thành viên mới.'))return;try{await post('/family/code',{});await refreshFamily();toast('Đã tạo mã mời mới.');}catch(e){toast(e.message,true);}});
 $('#rename-family-form').addEventListener('submit',async event=>{event.preventDefault();try{await api('/family',{method:'PATCH',body:JSON.stringify({name:$('#family-name-input').value})});await refreshFamily();toast('Đã đổi tên gia đình.');}catch(e){toast(e.message,true);}});
+$('#profile-form').addEventListener('submit',async event=>{event.preventDefault();const button=event.currentTarget.querySelector('button[type=submit]');button.disabled=true;$('#profile-error').textContent='';try{await api('/profile',{method:'PATCH',body:JSON.stringify({relationship:$('#profile-relationship').value,address:$('#profile-address').value})});await refreshFamily();toast('Đã lưu cách Hiếu AI xưng hô với bạn.');}catch(error){$('#profile-error').textContent=error.message;}finally{button.disabled=false;}});
 $('#thread-shared').addEventListener('change',async event=>{if(!state.thread)return;try{const shared=event.target.checked;await api('/threads/'+state.thread.id,{method:'PATCH',body:JSON.stringify({shared})});state.thread.shared=shared?1:0;await refreshState();toast(shared?'Đã chia sẻ với người quản lý gia đình.':'Đã chuyển thành riêng tư.');}catch(e){event.target.checked=!event.target.checked;toast(e.message,true);}});
 $$('[data-page], [data-open]').forEach(button => button.addEventListener('click', () => void navigate(button.dataset.page || button.dataset.open).catch(error => toast(error.message, true))));
 window.addEventListener('hashchange', () => { if (!$('#app-shell').hidden) void navigate(location.hash.slice(1), { updateHash: false }); });

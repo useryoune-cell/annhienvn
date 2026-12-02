@@ -7,6 +7,7 @@ import sqlite3
 import time
 import unicodedata
 from .core import COOKIE, PRODUCTION, caregiver, digest, fail, json_response, now, text, uid
+from .persona import ADDRESS_SELF, address_for
 
 
 def password_hash(password, salt):
@@ -57,6 +58,7 @@ class Family:
         if member['role'] == 'owner':
             family['inviteCode'] = self.db.one('SELECT invite_code FROM families WHERE id=?', (member['family_id'],))['invite_code']
         result.update(family=family, member={key: member[key] for key in ('id', 'name', 'relationship', 'role', 'status', 'family_id')})
+        result['member']['address'] = address_for(member)
         result['member']['hasAccount'] = bool(account)
         return result
 
@@ -144,12 +146,14 @@ class Family:
             data = request.state.payload
             relationship = data.get('relationship', '')
             relationship = relationship.strip() if isinstance(relationship, str) else ''
+            address = data.get('address', '')
+            address = address.strip().lower() if isinstance(address, str) else None
             name = data.get('name')
             name = name.strip() if isinstance(name, str) and name.strip() else relationship
             family = self.find(data.get('code'))
             if not family:
                 fail(404, 'Mã gia đình không đúng hoặc đã được thay đổi.')
-            if not text(name, 2, 60) or len(relationship) > 50:
+            if not text(name, 2, 60) or len(relationship) > 50 or address is None or (address and address not in ADDRESS_SELF):
                 fail(400, 'Nhập tên hoặc vai trò ít nhất 2 ký tự; tên tối đa 60 và vai trò tối đa 50 ký tự.')
             existing = self.auth(request)
             if existing and existing['member']:
@@ -160,7 +164,7 @@ class Family:
             with self.db.transaction():
                 if account_id:
                     self.db.run("UPDATE members SET account_id=NULL WHERE account_id=? AND status='removed'", (account_id,))
-                self.db.run('INSERT INTO members(id,family_id,account_id,name,name_key,role,status,created,relationship) VALUES (?,?,?,?,?,?,?,?,?)', (member_id, family['id'], account_id, name, unicodedata.normalize('NFKC', name).lower(), 'member', 'active', now(), relationship))
+                self.db.run('INSERT INTO members(id,family_id,account_id,name,name_key,role,status,created,relationship,address) VALUES (?,?,?,?,?,?,?,?,?,?)', (member_id, family['id'], account_id, name, unicodedata.normalize('NFKC', name).lower(), 'member', 'active', now(), relationship, address))
             response = json_response(self.info({'account': account, 'member': self.db.one('SELECT * FROM members WHERE id=?', (member_id,))}), 201)
             if not account_id:
                 self.session(response, 'member', member_id)
@@ -186,20 +190,34 @@ class Family:
             data = request.state.payload
             name, relationship = data.get('name'), data.get('relationship', '')
             relationship = relationship.strip() if isinstance(relationship, str) else ''
-            if not text(name, 2, 80) or len(relationship) > 50:
+            address = data.get('address', '')
+            address = address.strip().lower() if isinstance(address, str) else None
+            if not text(name, 2, 80) or len(relationship) > 50 or address is None or (address and address not in ADDRESS_SELF):
                 fail(400, 'Tên gia đình cần từ 2–80 ký tự; vai trò tối đa 50 ký tự.')
             account, family_id, member_id = principal['account'], uid(), uid()
             with self.db.transaction():
                 self.db.run("UPDATE members SET account_id=NULL WHERE account_id=? AND status='removed'", (account['id'],))
                 self.db.run('INSERT INTO families VALUES (?,?,?,?)', (family_id, name.strip(), self.code(), now()))
-                self.db.run('INSERT INTO members(id,family_id,account_id,name,name_key,role,status,created,relationship) VALUES (?,?,?,?,?,?,?,?,?)', (member_id, family_id, account['id'], account['name'], unicodedata.normalize('NFKC', account['name']).lower(), 'owner', 'active', now(), relationship))
+                self.db.run('INSERT INTO members(id,family_id,account_id,name,name_key,role,status,created,relationship,address) VALUES (?,?,?,?,?,?,?,?,?,?)', (member_id, family_id, account['id'], account['name'], unicodedata.normalize('NFKC', account['name']).lower(), 'owner', 'active', now(), relationship, address))
             return json_response(self.info({'account': account, 'member': self.db.one('SELECT * FROM members WHERE id=?', (member_id,))}), 201)
 
         @app.get('/api/family')
         async def get_family(request: Request):
             member = request.state.member
-            members = [] if not member else self.db.all("SELECT id,name,relationship,role,status,created FROM members WHERE family_id=? AND status='active' ORDER BY created,rowid", (member['family_id'],)) if caregiver(member) else [{k: member[k] for k in ('id', 'name', 'relationship', 'role', 'status', 'created')}]
+            members = [] if not member else self.db.all("SELECT id,name,relationship,role,status,created,address FROM members WHERE family_id=? AND status='active' ORDER BY created,rowid", (member['family_id'],)) if caregiver(member) else [{k: member[k] for k in ('id', 'name', 'relationship', 'role', 'status', 'created', 'address')}]
             return {**self.info(request.state.principal), 'members': members}
+
+        @app.patch('/api/profile')
+        async def update_profile(request: Request):
+            member = request.state.member
+            if not member:
+                fail(403, 'Cần vào gia đình trước khi chỉnh hồ sơ.')
+            data = request.state.payload
+            relationship, address = data.get('relationship'), data.get('address')
+            if not isinstance(relationship, str) or len(relationship.strip()) > 50 or not isinstance(address, str) or address.strip().lower() not in ADDRESS_SELF:
+                fail(400, 'Vai trò tối đa 50 ký tự; hãy chọn cách Hiếu AI gọi bạn trong danh sách.')
+            self.db.run('UPDATE members SET relationship=?,address=? WHERE id=?', (relationship.strip(), address.strip().lower(), member['id']))
+            return self.info({'account': request.state.principal['account'], 'member': self.db.one('SELECT * FROM members WHERE id=?', (member['id'],))})
 
         @app.post('/api/family/code')
         async def rotate(request: Request):

@@ -100,7 +100,7 @@ class Database:
         UPDATE members SET status='active' WHERE status='pending';
         ''')
         with self.transaction():
-            for table, additions in [('members', [('relationship', "TEXT NOT NULL DEFAULT ''")]),
+            for table, additions in [('members', [('relationship', "TEXT NOT NULL DEFAULT ''"), ('address', "TEXT NOT NULL DEFAULT ''")]),
                                      ('threads', [('family_id', 'TEXT'), ('member_id', 'TEXT'), ('shared', 'INTEGER NOT NULL DEFAULT 0')])]:
                 columns = {r['name'] for r in self.all(f'PRAGMA table_info({table})')}
                 for name, kind in additions:
