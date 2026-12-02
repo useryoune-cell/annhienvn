@@ -23,7 +23,7 @@ async function stop(){await stopPython(child);child=null;}
 async function start(){
  child=spawn(pythonCommand(),['server.py'],{cwd:resolve('.'),env:{...process.env,APP_ENV:'production',NODE_ENV:'production',PORT:String(port),DATA_DIR:root,AUTH_REQUIRED:'false',APP_PASSWORD:''},stdio:['ignore','pipe','pipe'],windowsHide:true});let output='';
  child.stdout.on('data',chunk=>{output+=chunk;});child.stderr.on('data',chunk=>{output+=chunk;});
- for(let n=0;n<80;n++){if(child.exitCode!==null)throw Error(output);if(output.includes('An Nhien running'))return;await new Promise(r=>setTimeout(r,100));}throw Error('Server timeout: '+output);
+ for(let n=0;n<80;n++){if(child.exitCode!==null)throw Error(output);if(output.includes('Hieu AI running'))return;await new Promise(r=>setTimeout(r,100));}throw Error('Server timeout: '+output);
 }
 let client=await request.newContext({baseURL:base});
 try{

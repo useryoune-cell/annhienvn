@@ -1,4 +1,4 @@
-# An Nhiên — setup và chạy ứng dụng
+# Hiếu AI — setup và chạy ứng dụng
 
 Backend dùng Python 3.12/FastAPI/SQLite. Giao diện dùng HTML/CSS/JavaScript và PWA.
 

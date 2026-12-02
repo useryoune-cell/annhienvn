@@ -32,7 +32,7 @@ $('.chat-header').insertBefore($('#tool-tab-details'),$('#delete-conversation'))
 $('.tool-details').prepend($('#tool-tab-chat'));
 $('.mobile-tool-tabs').remove();
 const imageMenu=element('dialog','image-source-dialog');imageMenu.id='image-source-dialog';imageMenu.setAttribute('aria-labelledby','image-source-title');
-imageMenu.innerHTML='<h2 id="image-source-title">Thêm ảnh</h2><p>Chọn cách bạn muốn gửi ảnh cho An Nhiên.</p><button id="choose-gallery" class="image-source-choice" type="button"><span aria-hidden="true">🖼️</span><span><strong>Chọn ảnh trong máy</strong><small>Chọn ảnh, xem lại rồi gửi</small></span></button><button id="choose-camera" class="image-source-choice" type="button"><span aria-hidden="true">📷</span><span><strong>Mở camera</strong><small>Chụp xong và xác nhận để gửi ngay</small></span></button><button id="close-image-source" class="button secondary full" type="button">Hủy</button>';
+imageMenu.innerHTML='<h2 id="image-source-title">Thêm ảnh</h2><p>Chọn cách bạn muốn gửi ảnh cho Hiếu AI.</p><button id="choose-gallery" class="image-source-choice" type="button"><span aria-hidden="true">🖼️</span><span><strong>Chọn ảnh trong máy</strong><small>Chọn ảnh, xem lại rồi gửi</small></span></button><button id="choose-camera" class="image-source-choice" type="button"><span aria-hidden="true">📷</span><span><strong>Mở camera</strong><small>Chụp xong và xác nhận để gửi ngay</small></span></button><button id="close-image-source" class="button secondary full" type="button">Hủy</button>';
 document.body.append(imageMenu);
 let imagePickerContext=null;
 $('#image-menu-open').onclick=()=>{if(state.sending||state.imageBusy)return;if(state.voice||state.voiceBusy){toast('Kết thúc cuộc gọi trước khi gửi ảnh nhé.');return;}imageMenu.showModal();};
@@ -203,7 +203,7 @@ async function loadThread(threadId) {
 }
 function messageNode(message) {
  const node = element('article', 'message ' + message.role); node.dataset.messageId = message.id;
- node.append(element('div', 'message-label', message.role === 'assistant' ? '✧ An Nhiên' : 'Bạn'));
+ node.append(element('div', 'message-label', message.role === 'assistant' ? '✧ Hiếu AI' : 'Bạn'));
  const images = state.files.filter(f => f.message_id === message.id && f.mime.startsWith('image/'));
  if (images.length) {
   const grid = element('div', 'message-images');
@@ -212,11 +212,11 @@ function messageNode(message) {
  }
  const bubble = element('div', 'message-bubble'); markdown(bubble, message.text); node.append(bubble);
  if (message.sources?.length) { const sources = element('div', 'source-list'); for (const source of message.sources) { if (!/^https?:\/\//.test(source.url)) continue; const link = element('a', 'source-link', '↗ ' + source.title); link.href = source.url; link.target = '_blank'; link.rel = 'noopener noreferrer'; sources.append(link); } node.append(sources); }
- if(message.role==='assistant'){const replay=element('button','text-button read-message','🔊 Đọc lại');replay.type='button';replay.setAttribute('aria-label','Đọc lại phản hồi của An Nhiên');replay.onclick=()=>{if(state.voice||state.voiceBusy){toast('Kết thúc cuộc gọi trước khi đọc lại phản hồi.');return;}$$('audio').forEach(a=>a.pause());reader.read(bubble.textContent,{manual:true});};node.append(replay);}
+ if(message.role==='assistant'){const replay=element('button','text-button read-message','🔊 Đọc lại');replay.type='button';replay.setAttribute('aria-label','Đọc lại phản hồi của Hiếu AI');replay.onclick=()=>{if(state.voice||state.voiceBusy){toast('Kết thúc cuộc gọi trước khi đọc lại phản hồi.');return;}$$('audio').forEach(a=>a.pause());reader.read(bubble.textContent,{manual:true});};node.append(replay);}
  node.append(element('span', 'message-time', dateText(message.created))); return node;
 }
 function recordingNode(file) {
- const node = element('div', 'recording-item'); node.append(element('strong', '', `${file.speaker === 'assistant' ? 'Giọng An Nhiên' : file.speaker === 'cough' ? 'Bản ghi tiếng ho' : 'Giọng của bạn'} · ${dateText(file.created)}`));
+ const node = element('div', 'recording-item'); node.append(element('strong', '', `${file.speaker === 'assistant' ? 'Giọng Hiếu AI' : file.speaker === 'cough' ? 'Bản ghi tiếng ho' : 'Giọng của bạn'} · ${dateText(file.created)}`));
  const audio = element('audio'); audio.controls = true; audio.preload = 'none'; audio.src = '/api/files/' + file.id;
  audio.addEventListener('play',()=>reader.stop());
  const download = element('a', '', '↓ Tải bản ghi'); download.href = audio.src; download.download = `${file.speaker}-${file.id}.${file.mime.includes('wav') ? 'wav' : file.mime.includes('mp4') ? 'm4a' : file.mime.includes('ogg') ? 'ogg' : 'webm'}`;
@@ -242,7 +242,7 @@ function setBusy(busy) {
  $('#image-input').disabled = busy; $('#voice-start').disabled = busy; $('#cough-start').disabled = busy;
  $('#camera-input').disabled=busy;$('#image-menu-open').disabled=busy;
  $('#loading-message')?.remove();
- if (busy) { const node = element('div', 'loading-bubble'); node.id = 'loading-message'; const dots = element('span', 'dots'); dots.append(element('span'), element('span'), element('span')); node.append(dots, document.createTextNode(state.page === 'medicine' ? 'Đang đọc và tra cứu nguồn y khoa…' : 'An Nhiên đang suy nghĩ…')); $('#chat-messages').append(node); scrollChat(); }
+ if (busy) { const node = element('div', 'loading-bubble'); node.id = 'loading-message'; const dots = element('span', 'dots'); dots.append(element('span'), element('span'), element('span')); node.append(dots, document.createTextNode(state.page === 'medicine' ? 'Đang đọc và tra cứu nguồn y khoa…' : 'Hiếu AI đang suy nghĩ…')); $('#chat-messages').append(node); scrollChat(); }
 }
 function isReadOnly(){return Boolean(state.thread&&!state.thread.editable);}
 function updateThreadAccess(){
@@ -401,7 +401,7 @@ function startRecording(client, threadId, cough) {
 }
 function voiceTextNode(responseId) {
  let bubble = state.voiceBubbles.get(responseId);
- if (!bubble) { const node = element('article', 'message assistant'); node.dataset.voiceResponse = responseId; node.append(element('div', 'message-label', '✧ An Nhiên · đang trả lời')); bubble = element('div', 'message-bubble'); node.append(bubble); $('#chat-messages .chat-welcome')?.remove(); $('#chat-prompts').replaceChildren(); $('#chat-messages').append(node); state.voiceBubbles.set(responseId, bubble); }
+ if (!bubble) { const node = element('article', 'message assistant'); node.dataset.voiceResponse = responseId; node.append(element('div', 'message-label', '✧ Hiếu AI · đang trả lời')); bubble = element('div', 'message-bubble'); node.append(bubble); $('#chat-messages .chat-welcome')?.remove(); $('#chat-prompts').replaceChildren(); $('#chat-messages').append(node); state.voiceBubbles.set(responseId, bubble); }
  return bubble;
 }
 function flushAiAudio(responseId, threadId) {
@@ -546,7 +546,7 @@ $('#cough-analyze').addEventListener('click', async () => {
 $('#font-size').addEventListener('click', () => { const large = document.documentElement.classList.toggle('large-text'); localStorage.setItem('an-nhien-large-text', String(large)); });
 if (localStorage.getItem('an-nhien-large-text') === 'true') document.documentElement.classList.add('large-text');
 window.addEventListener('beforeinstallprompt', event => { event.preventDefault(); installPrompt = event; $('#native-install').hidden = false; });
-window.addEventListener('appinstalled', () => { installPrompt = null; $('#native-install').hidden = true; if ($('#install-dialog').open) $('#install-dialog').close(); toast('An Nhiên đã được cài lên thiết bị.'); });
+window.addEventListener('appinstalled', () => { installPrompt = null; $('#native-install').hidden = true; if ($('#install-dialog').open) $('#install-dialog').close(); toast('Hiếu AI đã được cài lên thiết bị.'); });
 $$('.install-trigger').forEach(button => button.addEventListener('click', () => $('#install-dialog').showModal()));
 $('#close-install').addEventListener('click', () => $('#install-dialog').close());
 $('#native-install').addEventListener('click', async () => { if (!installPrompt) return; await installPrompt.prompt(); await installPrompt.userChoice; installPrompt = null; $('#native-install').hidden = true; });

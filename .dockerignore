@@ -4,3 +4,11 @@ data
 .git
 *.jpg
 *.log
+.venv
+__pycache__
+**/__pycache__
+*.pyc
+artifacts
+test-results
+output
+legacy

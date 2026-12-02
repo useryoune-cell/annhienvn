@@ -1,4 +1,4 @@
-const CACHE = 'an-nhien-bright-v12';
+const CACHE = 'hieu-ai-bright-v13';
 const SHELL = ['/', '/styles.css', '/fresh.css', '/fonts.css', '/app.js', '/health.js', '/read-aloud.js', '/skytruong-voice-client.js', '/audio-capture.js', '/manifest.webmanifest', '/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png', '/illustrations/together.svg', '/illustrations/sunflower.svg', '/illustrations/sprinkles.svg'];
 self.addEventListener('install', event => { event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', event => { event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key !== CACHE).map(key => caches.delete(key)))).then(() => self.clients.claim())); });

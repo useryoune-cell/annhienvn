@@ -21,14 +21,14 @@ limiter = Limiter()
 
 @asynccontextmanager
 async def lifespan(app):
-    print('An Nhien running with Python FastAPI', flush=True)
+    print('Hieu AI running with Python FastAPI', flush=True)
     yield
     for socket in list(realtime.active.values()):
         await socket.close(code=1001)
     db.connection.close()
 
 
-app = FastAPI(title='An Nhien', docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+app = FastAPI(title='Hieu AI', docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
 
 
 @app.exception_handler(HTTPException)

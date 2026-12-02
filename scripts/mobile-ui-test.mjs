@@ -11,7 +11,7 @@ try{
  await page.locator('[data-auth=join]').click();await page.screenshot({path:dir+'/03-code-mobile.png',fullPage:true});
  const registered=await context.request.post(base+'/api/register',{data:{name:'An',email:`ui-${Date.now()}@example.test`,password:'Test-Only-Password-123'}});assert.equal(registered.status(),201);
  await page.reload();await page.locator('#app-shell').waitFor({state:'visible'});await page.screenshot({path:dir+'/04-account-home.png',fullPage:true});
- const family=await context.request.post(base+'/api/family',{data:{name:'Gia đình An Nhiên',relationship:'Con'}}).then(r=>r.json());assert.equal(family.member.role,'owner');
+ const family=await context.request.post(base+'/api/family',{data:{name:'Gia đình Hiếu AI',relationship:'Con'}}).then(r=>r.json());assert.equal(family.member.role,'owner');
  const guests=[];
  for(const [name,relationship] of [['Mẹ Lan','Mẹ'],['Bố Minh','Bố']]){const guest=await browser.newContext();guests.push(guest);assert.equal((await guest.request.post(base+'/api/join',{data:{code:family.family.inviteCode,name,relationship}})).status(),201);}
  await page.reload();await page.locator('#app-shell').waitFor({state:'visible'});await page.screenshot({path:dir+'/05-home-mobile.png',fullPage:true});

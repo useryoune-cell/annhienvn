@@ -1,4 +1,4 @@
-"""Vietnamese illustrated flow reference for the current An Nhien implementation."""
+"""Vietnamese illustrated flow reference for the current Hieu AI implementation."""
 from pathlib import Path
 import math, json
 from PIL import Image, ImageDraw, ImageFont
@@ -169,9 +169,9 @@ for name,size in [('Title',27),('Subtitle',12),('Heading 1',19),('Heading 2',12)
 for name in ['Caption']:
  doc.styles[name].font.name='Arial';doc.styles[name].font.size=Pt(9);doc.styles[name].font.color.rgb=RGBColor.from_string('52605C');doc.styles[name].paragraph_format.space_after=Pt(6)
 for border in list(doc.styles.element.xpath('.//w:pBdr')):border.getparent().remove(border)
-doc.core_properties.title='Sơ đồ nguyên lý xử lý ứng dụng An Nhiên';doc.core_properties.subject='Đầu vào xử lý đầu ra và lưu dữ liệu của từng chức năng';doc.core_properties.author='Dự án An Nhiên';doc.core_properties.keywords='An Nhiên sơ đồ nguyên lý chức năng gia đình sức khỏe Voice'
+doc.core_properties.title='Sơ đồ nguyên lý xử lý ứng dụng Hiếu AI';doc.core_properties.subject='Đầu vào xử lý đầu ra và lưu dữ liệu của từng chức năng';doc.core_properties.author='Dự án Hiếu AI';doc.core_properties.keywords='Hiếu AI sơ đồ nguyên lý chức năng gia đình sức khỏe Voice'
 footer=sec.footer.paragraphs[0];footer.alignment=WD_ALIGN_PARAGRAPH.RIGHT
-run=footer.add_run('An Nhiên   |   ');run.font.size=Pt(8);fld=OxmlElement('w:fldSimple');fld.set(qn('w:instr'),'PAGE');footer._p.append(fld)
+run=footer.add_run('Hiếu AI   |   ');run.font.size=Pt(8);fld=OxmlElement('w:fldSimple');fld.set(qn('w:instr'),'PAGE');footer._p.append(fld)
 
 def para(text,bold_lead=None,style=None):
  p=doc.add_paragraph(style=style)
@@ -198,11 +198,11 @@ def io_table(inputs,outputs):
 def picture(path,alt):
  p=doc.add_paragraph();p.paragraph_format.space_after=Pt(2);p.paragraph_format.keep_with_next=True;r=p.add_run();shape=r.add_picture(str(path),width=Inches(6.85));shape._inline.docPr.set('descr',alt);return p
 
-doc.add_heading('Sơ đồ nguyên lý xử lý\nứng dụng An Nhiên',0)
+doc.add_heading('Sơ đồ nguyên lý xử lý\nứng dụng Hiếu AI',0)
 para('Đầu vào   Xử lý   Đầu ra   Lưu dữ liệu',style='Subtitle')
 para('Tài liệu giải thích từng chức năng để người làm sản phẩm, người lập trình và người quản lý gia đình cùng hiểu cách hệ thống vận hành. Mỗi sơ đồ đi từ thao tác người dùng tới xử lý AI, kết quả và dữ liệu được lưu.')
 para('Phạm vi ngày 02/12/2026: mô tả mã nguồn hiện có tại máy, gồm các thay đổi chưa push/deploy. Voice thật đang bị endpoint SkyTruong từ chối với 403 scope_denied; thông báo chủ động cho admin chưa triển khai.',bold_lead='Phạm vi ngày 02/12/2026:')
-overview=diagram('00-overview',[n('a',0,0,'input','Người dùng\nWeb hoặc PWA'),n('b',1,0,'process','Máy chủ An Nhiên\nXác thực và phân quyền'),n('c',2,0,'process','SkyTruong AI\nText ảnh và Realtime'),n('d',2,1,'output','Phản hồi text và audio\nKhi được cấp quyền'),n('e',1,1,'store','Kho dữ liệu\nSQLite và uploads'),n('f',0,1,'output','Giao diện và dashboard\nDữ liệu đúng quyền'),n('g',0,2,'output','Giọng đọc thiết bị\nĐọc phản hồi text'),n('h',1,2,'store','Thông tin có cấu trúc\nBữa ăn và sức khỏe'),n('i',2,2,'store','Tệp ảnh và âm thanh\nGắn với hội thoại')],[('a','b'),('b','c'),('c','d'),('d','e'),('e','f'),('f','g'),('e','h'),('e','i')])
+overview=diagram('00-overview',[n('a',0,0,'input','Người dùng\nWeb hoặc PWA'),n('b',1,0,'process','Máy chủ Hiếu AI\nXác thực và phân quyền'),n('c',2,0,'process','SkyTruong AI\nText ảnh và Realtime'),n('d',2,1,'output','Phản hồi text và audio\nKhi được cấp quyền'),n('e',1,1,'store','Kho dữ liệu\nSQLite và uploads'),n('f',0,1,'output','Giao diện và dashboard\nDữ liệu đúng quyền'),n('g',0,2,'output','Giọng đọc thiết bị\nĐọc phản hồi text'),n('h',1,2,'store','Thông tin có cấu trúc\nBữa ăn và sức khỏe'),n('i',2,2,'store','Tệp ảnh và âm thanh\nGắn với hội thoại')],[('a','b'),('b','c'),('c','d'),('d','e'),('e','f'),('f','g'),('e','h'),('e','i')])
 picture(overview,'Kiến trúc tổng quan từ người dùng tới máy chủ, SkyTruong và kho dữ liệu. Giọng đọc thiết bị độc lập với Voice Realtime.')
 para('Hình 1  Tổng quan các thành phần và ranh giới xử lý',style='Caption')
 doc.add_heading('Cách đọc các sơ đồ',2)
@@ -222,6 +222,6 @@ for i,page in enumerate(PAGES,2):
  p=para('Đối chiếu mã nguồn: '+page['source']);p.paragraph_format.space_after=Pt(0)
  for r in p.runs:r.font.size=Pt(8.5);r.font.color.rgb=RGBColor.from_string('56625D')
 
-target=OUT/'SO_DO_NGUYEN_LY_TUNG_CHUC_NANG_AN_NHIEN.docx';doc.save(target)
+target=OUT/'SO_DO_NGUYEN_LY_TUNG_CHUC_NANG_HIEU_AI.docx';doc.save(target)
 (WORK/'outline.json').write_text(json.dumps({'expectedPages':len(PAGES)+1,'sections':[p['title'] for p in PAGES]},ensure_ascii=False,indent=2),encoding='utf-8')
 print(target)

@@ -122,15 +122,15 @@ def voice_diagram():
  return d
 def footer(kind):
  def draw(c,doc):
-  c.saveState();c.setFillColor(MUTED);c.setFont('Arial',8);c.drawString(48,H-28,'AN NHIÊN  |  '+kind);c.drawString(48,27,'Bản kiểm tra ngày 02/12/2026  •  annhienvn.onrender.com');c.drawRightString(W-48,27,str(doc.page));c.restoreState()
+  c.saveState();c.setFillColor(MUTED);c.setFont('Arial',8);c.drawString(48,H-28,'HIẾU AI  |  '+kind);c.drawString(48,27,'Bản kiểm tra ngày 02/12/2026  •  annhienvn.onrender.com');c.drawRightString(W-48,27,str(doc.page));c.restoreState()
  return draw
 def build(name,story,kind):
- doc=SimpleDocTemplate(str(OUT/name),pagesize=A4,rightMargin=48,leftMargin=48,topMargin=51,bottomMargin=46,title=kind+' An Nhiên',author='Dự án An Nhiên')
+ doc=SimpleDocTemplate(str(OUT/name),pagesize=A4,rightMargin=48,leftMargin=48,topMargin=51,bottomMargin=46,title=kind+' Hiếu AI',author='Dự án Hiếu AI')
  doc.build(story,onFirstPage=footer(kind),onLaterPages=footer(kind))
 def newpage(story,title):story.extend([PageBreak(),h(title)])
 
 report=[]
-report += [p('TÀI LIỆU CÔNG NGHỆ','Kicker'),p('Báo cáo công nghệ và nguyên lý hoạt động An Nhiên','TitleVN'),p('Web và ứng dụng cài từ trình duyệt dành cho gia đình chăm sóc người cao tuổi.'),Spacer(1,10),box('<b>Kết luận kiểm tra</b><br/>Bản web đã hoạt động tại https://annhienvn.onrender.com. Luồng tài khoản trước, tạo gia đình trong app và vào ẩn danh bằng mã đã được kiểm tra trực tiếp. Chat, ảnh và research có nguồn hoạt động. Voice thật đang cần bổ sung khóa TTS hoặc khóa Voice Chat phù hợp.'),Spacer(1,15)]
+report += [p('TÀI LIỆU CÔNG NGHỆ','Kicker'),p('Báo cáo công nghệ và nguyên lý hoạt động Hiếu AI','TitleVN'),p('Web và ứng dụng cài từ trình duyệt dành cho gia đình chăm sóc người cao tuổi.'),Spacer(1,10),box('<b>Kết luận kiểm tra</b><br/>Bản web đã hoạt động tại https://annhienvn.onrender.com. Luồng tài khoản trước, tạo gia đình trong app và vào ẩn danh bằng mã đã được kiểm tra trực tiếp. Chat, ảnh và research có nguồn hoạt động. Voice thật đang cần bổ sung khóa TTS hoặc khóa Voice Chat phù hợp.'),Spacer(1,15)]
 report += [sub('Phạm vi và cách đọc'),p('Tài liệu giải thích công nghệ, nơi lưu dữ liệu, đường đi của một yêu cầu và cách phân quyền. Các sơ đồ mô tả chính bản đã triển khai, không mô tả một hệ thống cảm biến hoặc mô hình chẩn đoán bệnh đã được huấn luyện riêng.'),table(['Nhóm chức năng','Đầu vào và đầu ra chính'],[
  ('Bữa ăn','Ảnh + lời nhắn → nhận xét bằng chat; mức ăn do người dùng xác nhận được ghi vào nhật ký.'),
  ('Bạn đồng hành','Chat hoặc giọng nói → phản hồi AI; gồm tâm sự, trò nhớ từ và chế độ thử nhận xét tiếng ho.'),
@@ -184,7 +184,7 @@ report += [table(['Ưu tiên','Việc cần làm','Lý do'],[
  ('family.mjs','Đăng ký/đăng nhập, tạo gia đình sau đăng nhập, nhập mã, phiên và vai trò.'),('server.mjs','API chăm sóc, lưu trữ, kiểm tra quyền theo thread, gọi AI và research.'),('public/app.js','Màn hình, biểu mẫu, ảnh, chat, trạng thái Voice và thao tác người dùng.'),('public/skytruong-voice-client.js','WebSocket, token phiên, hàng audio, ngắt lời và dọn tài nguyên.'),('public/audio-capture.js và sw.js','Đổi mẫu âm thanh; cache vỏ PWA và loại API khỏi cache.')],[190,CW-190]),sub('Nguồn đối chiếu'),p('<link href="https://github.com/useryoune-cell/annhienvn/tree/6a71561">Mã ứng dụng được kiểm tra trên GitHub</link><br/><link href="https://app.skytruong.com/docs/voice-chat">Hướng dẫn Voice Chat của SkyTruong</link> (cần đăng nhập)<br/><link href="https://nodejs.org/docs/latest-v24.x/api/sqlite.html">Node.js SQLite</link> • <link href="https://expressjs.com/">Express</link> • <link href="https://www.sqlite.org/wal.html">SQLite WAL</link><br/><link href="https://developer.mozilla.org/en-US/docs/Web/Progressive_web_apps">MDN về PWA</link> • <link href="https://render.com/docs/free">Render Free</link>','SmallVN'),p('Thuật ngữ ngắn: API là cửa giao tiếp giữa các phần mềm; backend là máy chủ; cookie phiên là thẻ nhận diện trình duyệt; transcript là bản chép lời; TTS là chuyển chữ thành giọng nói; VAD là nhận biết một lượt âm thanh/giọng nói.','SmallVN')]
 
 guide=[]
-guide += [p('DÀNH CHO CHỦ GIA ĐÌNH VÀ NGƯỜI THÂN','Kicker'),p('Hướng dẫn sử dụng An Nhiên từng bước','TitleVN'),p('Mở website, tạo gia đình, mời người thân và dùng các tính năng chăm sóc.'),box('<b>Địa chỉ truy cập</b><br/><link href="https://annhienvn.onrender.com">https://annhienvn.onrender.com</link><br/>Bạn có thể dùng ngay trên trình duyệt. Cài app từ trình duyệt là tùy chọn, không bắt buộc.'),Spacer(1,12),image('01-entry',width=CW,maxheight=235),caption('Màn hình mở đầu của website đã triển khai'),table(['Bạn thuộc trường hợp nào','Chọn gì'],[
+guide += [p('DÀNH CHO CHỦ GIA ĐÌNH VÀ NGƯỜI THÂN','Kicker'),p('Hướng dẫn sử dụng Hiếu AI từng bước','TitleVN'),p('Mở website, tạo gia đình, mời người thân và dùng các tính năng chăm sóc.'),box('<b>Địa chỉ truy cập</b><br/><link href="https://annhienvn.onrender.com">https://annhienvn.onrender.com</link><br/>Bạn có thể dùng ngay trên trình duyệt. Cài app từ trình duyệt là tùy chọn, không bắt buộc.'),Spacer(1,12),image('01-entry',width=CW,maxheight=235),caption('Màn hình mở đầu của website đã triển khai'),table(['Bạn thuộc trường hợp nào','Chọn gì'],[
  ('Muốn tạo gia đình của mình','Chọn Đăng ký nếu chưa có tài khoản. Vào app xong mới tạo gia đình.'),('Đã đăng ký tài khoản','Chọn Đăng nhập, nhập email và mật khẩu đã dùng.'),('Được người nhà gửi mã','Chọn Nhập mã gia đình. Bạn vào ẩn danh, không cần đăng ký email.')],[163,CW-163]),p('Các ảnh là hồ sơ minh họa. Mã xuất hiện trong ảnh không phải mã để bạn sử dụng; mỗi gia đình có mã riêng. Bản hướng dẫn được đối chiếu với website ngày 02/12/2026.','SmallVN')]
 
 newpage(guide,'1 Đăng ký rồi tạo gia đình bên trong app')
@@ -225,7 +225,7 @@ guide += [table(['Điều cần nhớ','Ý nghĩa'],[('Bắt đầu mới không
 newpage(guide,'9 Cài ứng dụng và xử lý tình huống thường gặp')
 guide += [table(['Thiết bị','Các bước cài từ trình duyệt'],[('Android','Mở bằng Chrome → menu ba chấm → Cài đặt ứng dụng hoặc Thêm vào màn hình chính → xác nhận.'),('iPhone hoặc iPad','Mở bằng Safari → Chia sẻ → Thêm vào Màn hình chính → Thêm.'),('Máy tính','Mở bằng Chrome/Edge → biểu tượng cài app trên thanh địa chỉ hoặc menu → Cài ứng dụng.')],[125,CW-125]),p('Nếu chưa thấy nút cài, dùng website bình thường hoặc bấm “Cài ứng dụng” trong giao diện để xem hướng dẫn. Cài đặt không yêu cầu tải APK. Tên menu có thể khác theo phiên bản trình duyệt.','SmallVN'),sub('Gặp lỗi thì làm gì'),table(['Hiện tượng','Cách xử lý'],[('Mã gia đình sai/đã đổi','Xin mã mới từ chủ gia đình. Bấm Nhập mã khác, không dùng mã trong ảnh minh họa.'),('Email đã được đăng ký','Chọn Đăng nhập. Không tạo gia đình mới ở màn Đăng ký.'),('Không nghe được Voice','Kiểm tra lỗi cấu hình trước; nếu đã có dịch vụ, cho phép mic/loa và bấm Bật âm thanh.'),('Mất mạng hoặc gửi thất bại','Kết nối lại, kiểm tra bản nháp và thử gửi. Vỏ app offline không có nghĩa AI hoạt động offline.'),('Không thấy lịch sử cũ','Kiểm tra đúng tài khoản/hồ sơ và thiết bị; nếu mới deploy/restart, hỏi chủ hệ thống về ổ lưu dữ liệu.'),('Web lên hơi chậm','Chờ tải lại nếu server vừa khởi động; không bấm đăng ký/gửi liên tục.')],[150,CW-150]),Spacer(1,10),box('<b>Thử nhanh đúng luồng:</b> đăng ký → vào app → tạo gia đình → sao chép mã → mở trình duyệt khác → nhập mã → tên hoặc vai trò → Enter → bắt đầu chat. Không có bước chờ chủ duyệt.')]
 
-build('BAO_CAO_CONG_NGHE_AN_NHIEN.pdf',report,'Báo cáo công nghệ')
-build('HUONG_DAN_SU_DUNG_AN_NHIEN.pdf',guide,'Hướng dẫn sử dụng')
-print('Created',OUT/'BAO_CAO_CONG_NGHE_AN_NHIEN.pdf')
-print('Created',OUT/'HUONG_DAN_SU_DUNG_AN_NHIEN.pdf')
+build('BAO_CAO_CONG_NGHE_HIEU_AI.pdf',report,'Báo cáo công nghệ')
+build('HUONG_DAN_SU_DUNG_HIEU_AI.pdf',guide,'Hướng dẫn sử dụng')
+print('Created',OUT/'BAO_CAO_CONG_NGHE_HIEU_AI.pdf')
+print('Created',OUT/'HUONG_DAN_SU_DUNG_HIEU_AI.pdf')

@@ -29,10 +29,10 @@ for name,size in [('Normal',11),('Title',25),('Subtitle',12),('Heading 1',19),('
  st._element.get_or_add_rPr().rFonts.set(qn('w:eastAsia'),'Arial')
 for border in list(doc.styles.element.xpath('.//w:pBdr')):border.getparent().remove(border)
 doc.core_properties.title='Bổ sung sơ đồ xử lý dấu hiệu hô hấp và so sánh AI'
-doc.core_properties.author='Dự án An Nhiên'
+doc.core_properties.author='Dự án Hiếu AI'
 doc.core_properties.subject='Sơ đồ thiết kế đề xuất và phân biệt chức năng hiện có với khả năng chưa kiểm chứng'
 footer=sec.footer.paragraphs[0];footer.alignment=WD_ALIGN_PARAGRAPH.RIGHT
-r=footer.add_run('Bổ sung An Nhiên   |   ');r.font.size=Pt(8)
+r=footer.add_run('Bổ sung Hiếu AI   |   ');r.font.size=Pt(8)
 fld=OxmlElement('w:fldSimple');fld.set(qn('w:instr'),'PAGE');footer._p.append(fld)
 
 def p(text,bold=None,style=None):
@@ -137,8 +137,8 @@ step(2,'Người dùng nói “mình ho và cảm thấy hụt hơi khi nói”:
 step(3,'Người dùng báo đang khó thở nặng hoặc không nói được thành câu do hụt hơi: hướng dẫn gọi 115/cấp cứu. Không yêu cầu ghi âm cho đủ, chờ AI hoặc đợi admin đọc thông báo.')
 
 # Page 4
-doc.add_page_break();doc.add_heading('03  An Nhiên khác công cụ chat AI đa dụng ở đâu',1)
-p('An Nhiên cũng sử dụng AI tạo sinh qua SkyTruong, chưa có mô hình nền tảng hoặc bộ nhận diện bệnh tự huấn luyện. Khác biệt hiện có là cách tổ chức quy trình, dữ liệu và phối hợp chăm sóc; chưa có bằng chứng chính xác hơn công cụ AI khác.')
+doc.add_page_break();doc.add_heading('03  Hiếu AI khác công cụ chat AI đa dụng ở đâu',1)
+p('Hiếu AI cũng sử dụng AI tạo sinh qua SkyTruong, chưa có mô hình nền tảng hoặc bộ nhận diện bệnh tự huấn luyện. Khác biệt hiện có là cách tổ chức quy trình, dữ liệu và phối hợp chăm sóc; chưa có bằng chứng chính xác hơn công cụ AI khác.')
 rows=[
  ('Bản chất AI','Dùng mô hình sinh nội dung, hiểu ảnh hoặc âm thanh tùy sản phẩm.','Cũng dùng AI tạo sinh; không tuyên bố có mô hình nền tảng riêng.'),
  ('Hiểu ho và âm thở','Có thể nhận âm thanh ở một số công cụ; nhận xét không mặc nhiên là chẩn đoán.','Có luồng ghi ho và Realtime; chưa có bộ phát hiện ho/thở gấp được kiểm định, Voice thật còn lỗi quyền.'),
@@ -149,9 +149,9 @@ rows=[
  ('Khi có nghi vấn','Có thể gợi ý câu hỏi và hướng dẫn tìm hỗ trợ.','Định hướng ghép triệu chứng đã xác nhận với nguồn và lịch sử; chưa có luồng hô hấp tự động như hình 1–3.'),
  ('Thông báo và cảnh báo','Tùy sản phẩm và khả năng tích hợp.','Dashboard có đánh dấu một số bản ghi tự khai; Web Push/SMS/email và cảnh báo hô hấp tự động chưa triển khai.'),
 ]
-table(['Tiêu chí','Công cụ chat AI đa dụng','An Nhiên hiện tại và giới hạn'],rows,[1.04,2.72,3.09])
+table(['Tiêu chí','Công cụ chat AI đa dụng','Hiếu AI hiện tại và giới hạn'],rows,[1.04,2.72,3.09])
 doc.add_heading('Cách trình bày điểm khác biệt',2)
-p('“An Nhiên ứng dụng AI tạo sinh để hỗ trợ gia đình chăm sóc theo từng người và theo thời gian, kết hợp dữ liệu được xác nhận, phân quyền chia sẻ và bảng theo dõi cho người chăm sóc.”')
+p('“Hiếu AI ứng dụng AI tạo sinh để hỗ trợ gia đình chăm sóc theo từng người và theo thời gian, kết hợp dữ liệu được xác nhận, phân quyền chia sẻ và bảng theo dõi cho người chăm sóc.”')
 p('Không dùng “phát hiện bệnh qua tiếng ho”, “đo nhịp thở bằng VAD” hoặc “dự đoán đột quỵ qua giọng nói” làm thành tích đã đạt. Tính năng tương tự cũng có thể được xây trên AI khác; điểm khác biệt phải được đánh giá bằng hiệu quả sử dụng thực tế.')
 
 # Page 5
@@ -170,8 +170,8 @@ p('Cần dữ liệu ho, âm thở, lời nói thường và nhiễu được g�
 doc.add_heading('Nguồn và phạm vi đối chiếu',2)
 p('[1] NHS, Shortness of breath, truy cập 02/12/2026. Đối chiếu dấu hiệu khó thở nặng; số cấp cứu trong tài liệu được ghi theo Việt Nam là 115.')
 source=p('https://www.nhs.uk/symptoms/shortness-of-breath/');source.runs[0].font.size=Pt(10)
-p('[2] Mã nguồn An Nhiên: server.mjs, realtime.mjs, public/app.js, public/skytruong-voice-client.js, health.mjs và public/health.js. Các chỉ dẫn an toàn hiện có được đối chiếu cùng luồng ghi ho, VAD và quyền chia sẻ.')
-p('[3] Tài liệu dự án: docs/SKYTRUONG_REALTIME.md, docs/ADMIN_HEALTH.md và docs/SO_SANH_AN_NHIEN_VA_AI_TAO_SINH.md. Bổ sung này mô tả thiết kế, không tự thay đổi mã ứng dụng hoặc xác nhận triển khai thành công.')
+p('[2] Mã nguồn Hiếu AI: server.mjs, realtime.mjs, public/app.js, public/skytruong-voice-client.js, health.mjs và public/health.js. Các chỉ dẫn an toàn hiện có được đối chiếu cùng luồng ghi ho, VAD và quyền chia sẻ.')
+p('[3] Tài liệu dự án: docs/SKYTRUONG_REALTIME.md, docs/ADMIN_HEALTH.md và docs/SO_SANH_HIEU_AI_VA_AI_TAO_SINH.md. Bổ sung này mô tả thiết kế, không tự thay đổi mã ứng dụng hoặc xác nhận triển khai thành công.')
 
-target=OUT/'BO_SUNG_SO_DO_HO_THO_GAP_VA_SO_SANH_AI_AN_NHIEN.docx'
+target=OUT/'BO_SUNG_SO_DO_HO_THO_GAP_VA_SO_SANH_AI_HIEU_AI.docx'
 doc.save(target);print(target)

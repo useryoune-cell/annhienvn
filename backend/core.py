@@ -17,6 +17,7 @@ ROOT = Path(__file__).resolve().parents[1]
 load_dotenv(ROOT / '.env.local', override=False)
 PRODUCTION = os.getenv('APP_ENV', os.getenv('NODE_ENV', '')).lower() == 'production'
 DATA_DIR = Path(os.getenv('DATA_DIR', str(ROOT / 'data'))).resolve()
+# Keep the existing cookie identifier so rebranding does not sign users out.
 COOKIE = 'an_nhien_session'
 
 

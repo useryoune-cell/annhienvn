@@ -1,1 +1,1 @@
-"""An Nhien Python backend."""
+"""Hieu AI Python backend."""

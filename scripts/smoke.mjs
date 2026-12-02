@@ -58,7 +58,7 @@ try {
  await page.locator('.mobile-nav [data-page=companion]').click(); await page.screenshot({ path: 'artifacts/mobile-companion.png', fullPage: true });
  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
  await context.setOffline(true); await page.reload(); await page.locator('#offline-banner').waitFor({ state: 'visible' });
- assert.equal(await page.title(), 'An Nhiên · Chăm sóc mỗi ngày'); await context.setOffline(false);
+ assert.equal(await page.title(), 'Hiếu AI · Chăm sóc mỗi ngày'); await context.setOffline(false);
  assert.deepEqual(errors.filter(e => !e.includes('401') && !e.includes('403') && !e.includes('ERR_INTERNET_DISCONNECTED') && !e.includes('Failed to fetch') && !e.includes('502')), []);
  console.log('PASS: auth, image chat, meal persistence, research sources, CSRF, PWA assets, offline shell, desktop/mobile layout.');
 } finally { for (const threadId of createdThreads) await context.request.delete(base + '/api/threads/' + threadId).catch(() => {}); await browser.close(); }
