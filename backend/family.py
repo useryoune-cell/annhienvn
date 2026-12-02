@@ -34,6 +34,36 @@ class Family:
             'Gia đình Tuấn',
         )
 
+    def ensure_requested_family_accounts(self):
+        """Seed the requested family logins without changing existing accounts."""
+        owner = self.db.one('''SELECT m.family_id FROM accounts a
+                               JOIN members m ON m.account_id=a.id
+                               WHERE a.email=? AND m.role='owner' AND m.status='active' ''',
+                            ('tuannguzen@gmail.com',))
+        if not owner:
+            return
+        accounts = (
+            ('hung1234@example.test',
+             'c8abdc05ef706e3ef4f49304b1067d81:162217676209d95be8321e083f331314db1ab7098a873be43b7511ded5f50ec7e2a23459f104de0604f8ef47f407c5de2a5c94f9ba6709517dadcdc5a1ab4fea',
+             'Hưng', 'admin', 'Con trai', 'anh'),
+            ('lan1234@example.test',
+             '53fa6a4d802afe194fd77ba950f3a0cb:61bd9a934a6417de0ea063a82ba1830c4b13f8a574f2dcee12cb31aaeb6eee48251ed89c9e004cc3dbc70481f39a9a96133cac164cebcf1dfd308c841574007d',
+             'Lan', 'member', 'Mẹ', 'bà'),
+        )
+        for email, hashed_password, name, role, relationship, address in accounts:
+            with self.db.transaction():
+                if self.db.one('SELECT id FROM accounts WHERE email=?', (email,)):
+                    continue
+                account_id, member_id, created = uid(), uid(), now()
+                self.db.run('INSERT INTO accounts VALUES (?,?,?,?,?)',
+                            (account_id, email, hashed_password, name, created))
+                self.db.run('''INSERT INTO members
+                               (id,family_id,account_id,name,name_key,role,status,created,relationship,address)
+                               VALUES (?,?,?,?,?,?,?,?,?,?)''',
+                            (member_id, owner['family_id'], account_id, name,
+                             unicodedata.normalize('NFKC', name).lower(), role,
+                             'active', created, relationship, address))
+
     def ensure_seed_account(self, email, hashed_password, name, family_name):
         with self.db.transaction():
             if self.db.one('SELECT id FROM accounts WHERE email=?', (email,)):

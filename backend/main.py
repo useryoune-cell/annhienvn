@@ -17,6 +17,7 @@ family = Family(db)
 if PRODUCTION:
     family.ensure_demo_account()
     family.ensure_user_account()
+    family.ensure_requested_family_accounts()
 care = Care(db)
 realtime = Realtime(family, care)
 limiter = Limiter()
