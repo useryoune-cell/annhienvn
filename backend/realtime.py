@@ -21,7 +21,7 @@ ENDPOINT = 'wss://api.skytruong.com/v1/realtime?' + urlencode({'model': MODEL})
 def session_event(voice=VOICE, instructions='', noise='far_field'):
     # GA OpenAI Realtime format. Audio output already includes a transcript.
     # Client VAD commits input and requests a response explicitly.
-    return {'type': 'session.update', 'session': {'type': 'realtime', 'model': MODEL, 'instructions': instructions, 'output_modalities': ['audio'], 'audio': {'input': {'format': {'type': 'audio/pcm', 'rate': 24000}, 'transcription': {'model': 'whisper-1', 'language': 'vi'}, 'turn_detection': None, 'noise_reduction': {'type': noise} if noise else None}, 'output': {'format': {'type': 'audio/pcm', 'rate': 24000}, 'voice': voice}}}}
+    return {'type': 'session.update', 'session': {'type': 'realtime', 'instructions': instructions, 'output_modalities': ['audio'], 'audio': {'input': {'format': {'type': 'audio/pcm', 'rate': 24000}, 'transcription': {'model': 'whisper-1', 'language': 'vi'}, 'turn_detection': None, 'noise_reduction': {'type': noise} if noise else None}, 'output': {'format': {'type': 'audio/pcm', 'rate': 24000}, 'voice': voice}}}}
 
 
 async def wait_for_event(upstream, expected):

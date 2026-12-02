@@ -15,8 +15,12 @@ services:
         value: /var/data
       - key: SKYTRUONG_API_KEY
         sync: false
+      - key: SKYTRUONG_VOICE_API_KEY
+        sync: false
       - key: SKYTRUONG_CHAT_MODEL
         value: gpt-6.2-sol
+      - key: SKYTRUONG_VOICE_MODEL
+        value: gpt-realtime-2.1
       - key: SKYTRUONG_VOICE_ID
         value: marin
       - key: SKYTRUONG_REALTIME_NOISE_REDUCTION

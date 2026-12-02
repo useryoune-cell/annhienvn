@@ -100,7 +100,7 @@ async def main():
                     assert config['input']['turn_detection'] is None
                     assert config['input']['transcription']['language'] == 'vi'
                     assert configs[-1]['session']['output_modalities'] == ['audio']
-                    assert configs[-1]['session']['model'] == 'gpt-realtime-2.1'
+                    assert 'model' not in configs[-1]['session']
                     assert config['output']['voice'] == 'marin'
                     assert config['output']['format']['rate'] == 24000
                     assert (await client.post('/api/voice/session', json={'threadId': thread['id']})).status_code == 409
