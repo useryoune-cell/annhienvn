@@ -34,7 +34,7 @@ export class SkyTruongVoice {
       this.socket.onerror=()=>{if(epoch===this.epoch)this.fail(Error("Voice connection failed"))};
       this.socket.onclose=()=>{if(epoch===this.epoch){this.close();this.onEvent({type:"skytruong.client.closed"})}};
       await new Promise((resolve,reject)=>{
-        const timeout=setTimeout(()=>reject(Error("Voice connection timeout")),15000);
+        const timeout=setTimeout(()=>reject(Error("Voice connection timeout")),50000);
         const ready=e=>{try{const event=JSON.parse(e.data);if(event.type==='error'){clearTimeout(timeout);const error=Error(event.error?.message||'Voice provider error');error.code=event.error?.code;reject(error);}if(event.type==="session.updated"){clearTimeout(timeout);this.socket?.removeEventListener("message",ready);resolve()}}catch{}};
         this.socket.addEventListener("message",ready);
         this.socket.addEventListener("error",()=>{clearTimeout(timeout);reject(Error("Voice connection failed"))},{once:true});
@@ -101,6 +101,10 @@ export class SkyTruongVoice {
     for(let i=0;i<channel.length;i++)channel[i]=view.getInt16(i*2,true)/32768;
     const start=Math.max(this.tail||0,this.context.currentTime+.08);
     if(start+buffer.duration-this.context.currentTime>180||this.sources.size>=8192)throw Error("Voice playback buffer exceeded");
+    if(typeof event.item_id==='string'){
+      if(this.playbackItem?.id!==event.item_id)this.playbackItem={id:event.item_id,contentIndex:event.content_index??0,segments:[]};
+      this.playbackItem.segments.push({start,duration:buffer.duration});
+    }
     const source=this.context.createBufferSource();source.buffer=buffer;source.connect(this.context.destination);
     source.onended=()=>{source.disconnect();this.sources.delete(source);this.audioDrained()};
     this.sources.add(source);source.start(start);this.tail=start+buffer.duration;
@@ -115,7 +119,13 @@ export class SkyTruongVoice {
     this.pendingResponse=false;this.pendingText=null;
     for(const id of [this.activeResponse,this.latestResponse,this.playbackResponse])if(id)this.cancelled.add(id);
     while(this.cancelled.size>256)this.cancelled.delete(this.cancelled.values().next().value);
-    if((this.responseBusy||this.latestResponse||this.playbackResponse)&&!this.cancelling&&!this.awaitingResponse){this.cancelling=true;this.cancelEventID='cancel_'+crypto.randomUUID();this.send({type:"response.cancel",response_id:this.activeResponse||this.latestResponse||this.playbackResponse,event_id:this.cancelEventID});}this.send({type:"input_audio_buffer.clear"});this.clearPlayback();
+    if((this.responseBusy||this.latestResponse||this.playbackResponse)&&!this.cancelling&&!this.awaitingResponse){this.cancelling=true;this.cancelEventID='cancel_'+crypto.randomUUID();this.send({type:"response.cancel",response_id:this.activeResponse||this.latestResponse||this.playbackResponse,event_id:this.cancelEventID});}
+    const item=this.playbackItem;
+    if(this.realtimeNative&&item&&this.context){
+      const seconds=item.segments.reduce((sum,part)=>sum+Math.min(part.duration,Math.max(0,this.context.currentTime-part.start)),0);
+      this.send({type:'conversation.item.truncate',item_id:item.id,content_index:item.contentIndex,audio_end_ms:Math.floor(seconds*1000)});
+    }
+    this.send({type:"input_audio_buffer.clear"});this.clearPlayback();
   }
   respond(){this.finishInput(false);this.interrupt();this.pendingResponse=true;this.flushResponse()}
   sendText(text){
@@ -127,7 +137,7 @@ export class SkyTruongVoice {
     if(this.pendingText!==null&&this.pendingText!==undefined){this.send({type:"conversation.item.create",item:{type:"message",role:"user",content:[{type:"input_text",text:this.pendingText}]}});this.pendingText=null;}
     this.responseBusy=true;this.awaitingResponse=true;this.send({type:"response.create",response:{output_modalities:[this.realtimeNative?'audio':'text']}})}
   async resume(){if(this.context)await this.context.resume()}
-  clearPlayback(){this.audioDoneResponse=null;for(const source of this.sources){try{source.stop()}catch{}source.disconnect()}this.sources.clear();this.tail=0;this.playbackResponse=null}
+  clearPlayback(){this.audioDoneResponse=null;for(const source of this.sources){try{source.stop()}catch{}source.disconnect()}this.sources.clear();this.tail=0;this.playbackResponse=null;this.playbackItem=null}
   fail(error){this.close();this.onError(error)}
   close(){
     this.resetVad();

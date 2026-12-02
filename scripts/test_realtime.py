@@ -27,6 +27,7 @@ async def main():
         class Provider:
             def __init__(self):
                 self.queue = asyncio.Queue()
+                self.queue.put_nowait(json.dumps({'type': 'rate_limits.updated', 'rate_limits': []}))
                 self.queue.put_nowait(json.dumps({'type': 'session.created'}))
             async def recv(self):
                 return await self.queue.get()
@@ -35,6 +36,7 @@ async def main():
                 received.append(event)
                 if event['type'] == 'session.update':
                     configs.append(event)
+                    self.queue.put_nowait(json.dumps({'type': 'rate_limits.updated', 'rate_limits': []}))
                     self.queue.put_nowait(json.dumps({'type': 'session.updated', 'secret': 'hidden'}))
                 elif event['type'] == 'response.create':
                     self.queue.put_nowait(json.dumps({'type': 'response.output_audio.delta', 'delta': 'AAAA'}))
@@ -96,6 +98,9 @@ async def main():
                     assert ready['type'] == 'session.updated' and 'hidden' not in json.dumps(ready)
                     config = configs[-1]['session']['audio']
                     assert config['input']['turn_detection'] is None
+                    assert config['input']['transcription']['language'] == 'vi'
+                    assert configs[-1]['session']['output_modalities'] == ['audio']
+                    assert configs[-1]['session']['model'] == 'gpt-realtime-2.1'
                     assert config['output']['voice'] == 'marin'
                     assert config['output']['format']['rate'] == 24000
                     assert (await client.post('/api/voice/session', json={'threadId': thread['id']})).status_code == 409
@@ -104,6 +109,12 @@ async def main():
                     await ws.send(json.dumps({'type': 'response.create', 'response': {'instructions': 'discard me'}}))
                     assert json.loads(await ws.recv())['type'] == 'response.output_audio.delta'
                     assert received[-1] == {'type': 'response.create', 'response': {'output_modalities': ['audio']}}
+                    await ws.send(json.dumps({'type': 'conversation.item.truncate', 'item_id': 'item_audio1', 'content_index': 0, 'audio_end_ms': 250, 'instructions': 'discard me'}))
+                    for _ in range(50):
+                        if received[-1].get('type') == 'conversation.item.truncate':
+                            break
+                        await asyncio.sleep(.01)
+                    assert received[-1] == {'type': 'conversation.item.truncate', 'item_id': 'item_audio1', 'content_index': 0, 'audio_end_ms': 250}
                     await ws.send(json.dumps({'type': 'session.update'}))
                     assert json.loads(await ws.recv())['error']['code'] == 'invalid_event'
                 await forbidden(url, headers)
@@ -112,6 +123,7 @@ async def main():
                         break
                     await asyncio.sleep(.02)
                 assert not realtime.active
+                assert clean_client_event({'type': 'conversation.item.truncate', 'item_id': 'item_audio1', 'content_index': 0, 'audio_end_ms': -1}) is None
                 print('PASS: Python legacy Node password/login, proxy authorization, single-use tickets, PCM24k, native events, protected configuration and session cleanup.')
         finally:
             server.should_exit = True

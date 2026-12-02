@@ -42,6 +42,10 @@ SKYTRUONG_REALTIME_NOISE_REDUCTION=far_field
 
 `SKYTRUONG_VOICE_API_KEY` để trống sẽ dùng khóa chính. Voice dùng `gpt-realtime-2.1`; khóa phải có quyền Realtime. Nếu gặp `403 scope_denied`, cần kiểm tra quyền với SkyTruong.
 
+Voice sử dụng giao thức OpenAI Realtime qua provider SkyTruong: backend Python kết nối `wss://api.skytruong.com/v1/realtime?model=gpt-realtime-2.1` với Bearer key. Trình duyệt chỉ kết nối proxy cùng website bằng vé dùng một lần, không nhận API key. `session.update` dùng `output_modalities: ["audio"]` để nhận giọng nói kèm transcript, giọng `marin`, PCM16 mono 24 kHz hai chiều và bản chép lời tiếng Việt. VAD ở trình duyệt điều khiển `commit`/`response.create`; khi ngắt lời, dừng phát, hủy phản hồi và gửi `conversation.item.truncate` theo thời lượng thực sự đã nghe. Audio/transcript được lưu qua API lịch sử của app.
+
+Tài liệu giao thức đối chiếu: [Realtime conversations](https://developers.openai.com/api/docs/guides/realtime-conversations) và [Realtime client events](https://developers.openai.com/api/reference/resources/realtime/client-events). Model và endpoint vẫn do SkyTruong cung cấp; mức tương thích cần kiểm tra với provider.
+
 ## 3. Chạy ứng dụng
 
 **Windows:**

@@ -5,17 +5,37 @@ import os
 import re
 import secrets
 import time
-from urllib.parse import urlparse
+from urllib.parse import urlencode
 from fastapi import Request, WebSocket, WebSocketDisconnect
 from websockets.asyncio.client import connect
 from websockets.exceptions import InvalidStatus
 from .core import PRODUCTION, digest, fail
 
-ENDPOINT = 'wss://api.skytruong.com/v1/realtime?model=gpt-realtime-2.1'
+MODEL = os.getenv('SKYTRUONG_VOICE_MODEL', 'gpt-realtime-2.1')
+VOICE = os.getenv('SKYTRUONG_VOICE_ID', 'marin')
+if MODEL != 'gpt-realtime-2.1' or VOICE != 'marin':
+    raise ValueError('Voice requires SKYTRUONG_VOICE_MODEL=gpt-realtime-2.1 and SKYTRUONG_VOICE_ID=marin')
+ENDPOINT = 'wss://api.skytruong.com/v1/realtime?' + urlencode({'model': MODEL})
 
 
-def session_event(voice='marin', instructions='', noise='far_field'):
-    return {'type': 'session.update', 'session': {'type': 'realtime', 'model': 'gpt-realtime-2.1', 'instructions': instructions, 'output_modalities': ['audio'], 'audio': {'input': {'format': {'type': 'audio/pcm', 'rate': 24000}, 'transcription': {'model': 'whisper-1', 'language': 'vi'}, 'turn_detection': None, 'noise_reduction': {'type': noise} if noise else None}, 'output': {'format': {'type': 'audio/pcm', 'rate': 24000}, 'voice': voice}}}}
+def session_event(voice=VOICE, instructions='', noise='far_field'):
+    # GA OpenAI Realtime format. Audio output already includes a transcript.
+    # Client VAD commits input and requests a response explicitly.
+    return {'type': 'session.update', 'session': {'type': 'realtime', 'model': MODEL, 'instructions': instructions, 'output_modalities': ['audio'], 'audio': {'input': {'format': {'type': 'audio/pcm', 'rate': 24000}, 'transcription': {'model': 'whisper-1', 'language': 'vi'}, 'turn_detection': None, 'noise_reduction': {'type': noise} if noise else None}, 'output': {'format': {'type': 'audio/pcm', 'rate': 24000}, 'voice': voice}}}}
+
+
+async def wait_for_event(upstream, expected):
+    # Providers can interleave rate-limit/status events during initialization.
+    async with asyncio.timeout(15):
+        for _ in range(32):
+            event = json.loads(await upstream.recv())
+            if not isinstance(event, dict):
+                raise ValueError('Invalid provider event')
+            if event.get('type') in (expected, 'error'):
+                return event
+            if event.get('type') != 'rate_limits.updated':
+                raise ValueError('Unexpected provider handshake event')
+    raise ValueError('Too many provider handshake events')
 
 
 def clean_client_event(event):
@@ -35,6 +55,10 @@ def clean_client_event(event):
         return {'type': kind, **{key: event[key] for key in ('response_id', 'event_id') if isinstance(event.get(key), str)}}
     elif kind == 'response.create':
         return {'type': kind, 'response': {'output_modalities': ['audio']}}
+    elif kind == 'conversation.item.truncate':
+        item_id, index, end = event.get('item_id'), event.get('content_index'), event.get('audio_end_ms')
+        if isinstance(item_id, str) and re.fullmatch(r'[A-Za-z0-9_-]{1,128}', item_id) and type(index) is int and 0 <= index <= 64 and type(end) is int and 0 <= end <= 300000:
+            return {'type': kind, 'item_id': item_id, 'content_index': index, 'audio_end_ms': end}
     elif kind == 'conversation.item.create':
         item = event.get('item', {})
         if not isinstance(item, dict):
@@ -112,14 +136,13 @@ class Realtime:
             try:
                 key = os.getenv('SKYTRUONG_VOICE_API_KEY') or os.getenv('SKYTRUONG_API_KEY')
                 upstream = await self.connect(ENDPOINT, additional_headers={'Authorization': 'Bearer ' + (key or '')}, compression=None, open_timeout=12, max_size=4 * 1024 * 1024, max_queue=16, write_limit=256000)
-                raw = await asyncio.wait_for(upstream.recv(), 15)
-                event = json.loads(raw)
+                event = await wait_for_event(upstream, 'session.created')
                 if event.get('type') != 'session.created':
-                    await error('protocol_error', 'Realtime chưa mở được phiên. Hãy thử lại.')
+                    await error(event.get('error', {}).get('code', 'protocol_error'), 'SkyTruong chưa mở được phiên Realtime. Hãy thử lại.')
                     return
                 noise = None if ticket['cough'] else 'near_field' if os.getenv('SKYTRUONG_REALTIME_NOISE_REDUCTION') == 'near_field' else 'far_field'
                 await upstream.send(json.dumps(session_event(instructions=ticket['instructions'], noise=noise)))
-                ready = json.loads(await asyncio.wait_for(upstream.recv(), 15))
+                ready = await wait_for_event(upstream, 'session.updated')
                 if ready.get('type') != 'session.updated':
                     await error(ready.get('error', {}).get('code', 'provider_error'), 'SkyTruong chưa cấu hình được phiên Voice.')
                     return
