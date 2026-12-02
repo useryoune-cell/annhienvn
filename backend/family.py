@@ -22,16 +22,28 @@ class Family:
     def ensure_demo_account(self):
         """Recreate the public test family when Render starts with an empty database."""
         email, password, name = 'voice3218@example.test', 'Voice1234', 'Voice Test'
+        salt = secrets.token_hex(16)
+        self.ensure_seed_account(email, salt + ':' + password_hash(password, salt), name, 'Gia đình thử Voice')
+
+    def ensure_user_account(self):
+        """Keep the requested owner's login available after an ephemeral database reset."""
+        self.ensure_seed_account(
+            'tuannguzen@gmail.com',
+            '9891f58f65fc11417caa8b2b37937015:988be53e44fae65aa5dda65d72eb5d82e1da1937451c8a5ae053b37dcaf83fcbd492d6ccac93690291155bad408d5994ccfcbde0c631c6e12d2fd9e06fdb2f2e',
+            'Tuấn',
+            'Gia đình Tuấn',
+        )
+
+    def ensure_seed_account(self, email, hashed_password, name, family_name):
         with self.db.transaction():
             if self.db.one('SELECT id FROM accounts WHERE email=?', (email,)):
                 return
             account_id, family_id, member_id = uid(), uid(), uid()
-            salt = secrets.token_hex(16)
             created = now()
             self.db.run('INSERT INTO accounts VALUES (?,?,?,?,?)',
-                        (account_id, email, salt + ':' + password_hash(password, salt), name, created))
+                        (account_id, email, hashed_password, name, created))
             self.db.run('INSERT INTO families VALUES (?,?,?,?)',
-                        (family_id, 'Gia đình thử Voice', self.code(), created))
+                        (family_id, family_name, self.code(), created))
             self.db.run('INSERT INTO members(id,family_id,account_id,name,name_key,role,status,created,relationship) VALUES (?,?,?,?,?,?,?,?,?)',
                         (member_id, family_id, account_id, name, name.lower(), 'owner', 'active', created, 'Chủ'))
 
