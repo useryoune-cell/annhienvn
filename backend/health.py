@@ -1,4 +1,7 @@
 import math
+import base64
+import binascii
+import json
 import os
 import re
 from datetime import date, timedelta
@@ -6,6 +9,7 @@ from fastapi import Request
 from .care import ProviderError
 from .core import caregiver, fail, json_response, now, today, uid, visible
 from .persona import ADDRESS_SELF, address_for
+from .audio_assessment import analyze_pcm, LABELS
 
 
 def valid_day(value):
@@ -18,6 +22,32 @@ def valid_day(value):
 
 
 def install(app, db, care, limiter):
+    @app.post('/api/health/audio-assessment')
+    async def audio_assessment(request: Request):
+        limiter.check(request, 'audio_assessment', 4, 60)
+        data, member = request.state.payload, request.state.member
+        thread = care.thread(member, data.get('threadId'), True)
+        encoded = data.get('audio')
+        if thread['mode'] != 'companion' or data.get('consent') is not True or not isinstance(encoded, str) or len(encoded) > 4_000_000:
+            fail(400, 'Đoạn âm thanh hoặc sự đồng ý chưa hợp lệ.')
+        try:
+            raw = base64.b64decode(encoded, validate=True)
+        except (ValueError, binascii.Error):
+            fail(400, 'Đoạn âm thanh không hợp lệ.')
+        if not 24_000 <= len(raw) <= 2_880_000 or len(raw) % 2:
+            fail(400, 'Cần từ 0,5 đến 60 giây PCM16 24 kHz.')
+        try:
+            result = await analyze_pcm(raw)
+        except Exception:
+            fail(502, 'Chưa phân tích được âm thanh; bản ghi đã được bỏ, vui lòng thử lại.')
+        finally:
+            raw = b''
+        flags = [label for label in LABELS if result[label] == 'possible']
+        if flags:
+            db.run('INSERT INTO audio_observations VALUES (?,?,?,?,?,?,?,?)',
+                   (uid(), member['family_id'], member['id'], today(), json.dumps(flags), 'Nhãn âm học do AI nhận xét; chưa được người nghe xác nhận.', result['quality'], now()))
+        return {'result': result, 'sharedWithAdmin': bool(flags), 'audioStored': False}
+
     @app.post('/api/health/camera-pulse/explain')
     async def explain_camera_pulse(request: Request):
         limiter.check(request, 'camera_pulse_ai', 5, 60)
@@ -94,4 +124,5 @@ def install(app, db, care, limiter):
         meals = db.all(f"SELECT meals.*,t.member_id,m.name AS member_name FROM meals JOIN threads t ON t.id=meals.thread_id JOIN members m ON m.id=t.member_id WHERE {access} AND m.status='active' AND meals.date BETWEEN ? AND ? ORDER BY meals.date,meals.created", (*args, start, end))
         entries = db.all("SELECT h.*,m.name AS member_name FROM health_entries h JOIN members m ON m.id=h.member_id WHERE h.family_id=? AND (h.member_id=? OR h.shared=1) AND m.status='active' AND h.date BETWEEN ? AND ? ORDER BY h.date,h.created", (member['family_id'], member['id'], start, end))
         threads = db.all(f"SELECT t.id,t.mode,t.title,t.member_id,m.name AS member_name,t.created FROM threads t JOIN members m ON m.id=t.member_id WHERE {access} AND m.status='active' AND substr(t.created,1,10) BETWEEN ? AND ? ORDER BY t.created DESC", (*args, start, end))
-        return dict(start=start, end=end, members=members, selected=selected, meals=[r for r in meals if r['member_id'] in ids], entries=[r for r in entries if r['member_id'] in ids], threads=[r for r in threads if r['member_id'] in ids])
+        observations = db.all("SELECT a.*,m.name AS member_name FROM audio_observations a JOIN members m ON m.id=a.member_id WHERE a.family_id=? AND m.status='active' AND a.date BETWEEN ? AND ? ORDER BY a.created DESC LIMIT 100", (member['family_id'], start, end))
+        return dict(start=start, end=end, members=members, selected=selected, meals=[r for r in meals if r['member_id'] in ids], entries=[r for r in entries if r['member_id'] in ids], threads=[r for r in threads if r['member_id'] in ids], audioObservations=[r for r in observations if r['member_id'] in ids])

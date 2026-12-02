@@ -12,6 +12,36 @@ from .persona import speaking_context
 
 PROMPTS = json.loads((ROOT / 'backend' / 'prompts.json').read_text(encoding='utf-8'))
 MODES = {'meals', 'companion', 'medicine'}
+OFFICIAL_SOURCES = {
+    'medlineplus.gov': 'MedlinePlus · Thư viện Y khoa Hoa Kỳ',
+    'dailymed.nlm.nih.gov': 'DailyMed · nhãn thuốc',
+    'fda.gov': 'FDA · cơ quan quản lý Hoa Kỳ',
+    'nhs.uk': 'NHS · dịch vụ y tế Anh',
+    'who.int': 'WHO · Tổ chức Y tế Thế giới',
+    'cdc.gov': 'CDC · y tế công cộng Hoa Kỳ',
+}
+
+
+def source_review(url):
+    try:
+        parsed = urlparse(url)
+        port = parsed.port
+    except ValueError:
+        return {'class': 'check', 'reason': 'Địa chỉ nguồn không hợp lệ.'}
+    host = (parsed.hostname or '').lower()
+    if parsed.scheme != 'https' or parsed.username or parsed.password or port not in (None, 443):
+        return {'class': 'check', 'reason': 'Cần tự kiểm tra trang nguồn và tính phù hợp.'}
+    for domain, title in OFFICIAL_SOURCES.items():
+        if host == domain or host.endswith('.' + domain):
+            return {'class': 'official', 'reason': title, 'institution': domain}
+    return {'class': 'check', 'reason': 'Chưa có trong danh sách nguồn chính thức được nhận diện; cần tự kiểm tra.'}
+
+
+def evidence_review(searched, sources):
+    if not searched or not sources:
+        return 'unverified'
+    official = {s['review']['institution'] for s in sources if s['review']['class'] == 'official'}
+    return 'multiple_official' if len(official) >= 2 else 'official' if official else 'citations_only'
 
 
 class ProviderError(Exception):
@@ -237,9 +267,10 @@ class Care:
                     for source in part.get('annotations', []):
                         url = source.get('url', '')
                         if source.get('type') == 'url_citation' and isinstance(url, str) and re.match(r'^https?://', url):
-                            sources[url] = {'url': url, 'title': source.get('title') or urlparse(url).hostname}
+                            sources[url] = {'url': url, 'title': source.get('title') or urlparse(url).hostname, 'review': source_review(url)}
                 searched = any(o.get('type') == 'web_search_call' and o.get('status') == 'completed' for o in result.get('output', []))
-                return dict(message=self.message(thread_id, 'assistant', answer, list(sources.values())), userMessage=user_message, searched=searched)
+                review = evidence_review(searched, list(sources.values())) if thread['mode'] == 'medicine' else None
+                return dict(message=self.message(thread_id, 'assistant', answer, list(sources.values())), userMessage=user_message, searched=searched, evidenceLevel=review)
             except Exception as error:
                 logging.warning('AI request failed: %s', type(error).__name__)
                 return json_response(dict(error=str(error) if isinstance(error, ProviderError) else 'Kết nối AI gián đoạn. Nội dung bạn gửi đã được lưu; hãy thử lại.', code=error.code if isinstance(error, ProviderError) else 'connection_error', saved=bool(user_message)), 429 if isinstance(error, ProviderError) and error.status == 429 else 502)

@@ -6,7 +6,7 @@ export class SkyTruongVoice {
   /** @param {{createSession:()=>Promise<any>,onEvent?:(event:any)=>void,onError?:(error:Error)=>void,playAudio?:boolean}} options */
   constructor({createSession,onEvent=()=>{},onError=()=>{},playAudio=true}) {
     if(typeof createSession!=="function")throw Error("createSession is required");
-    Object.assign(this,{createSession,onEvent,onError,playAudio,sources:new Set(),cancelled:new Set(),muted:false,epoch:0});
+    Object.assign(this,{createSession,onEvent,onError,playAudio,sources:new Set(),cancelled:new Set(),muted:false,epoch:0,analysisFrames:[],analysisBytes:0});
   }
   async start({input="audio",cough=false}={}) {
     if(input!=="audio"&&input!=="text")throw Error("input must be audio or text");
@@ -51,6 +51,8 @@ export class SkyTruongVoice {
       this.capture.port.onmessage=({data})=>{
         if(epoch!==this.epoch||this.muted||data.version!==this.captureVersion||this.socket?.readyState!==WebSocket.OPEN)return;
         if(this.socket.bufferedAmount>256000){this.fail(Error("Voice input cannot keep up"));return}
+        this.analysisFrames.push(data.bytes.slice(0));this.analysisBytes+=data.bytes.byteLength;
+        while(this.analysisBytes>2880000){this.analysisBytes-=this.analysisFrames.shift().byteLength}
         if(this.realtimeNative){this.captureTurn(data.bytes);return;}
         let binary="";for(const byte of new Uint8Array(data.bytes))binary+=String.fromCharCode(byte);
         this.send({type:"input_audio_buffer.append",audio:btoa(binary)});
@@ -60,6 +62,13 @@ export class SkyTruongVoice {
     } catch(error){if(epoch===this.epoch)this.close();throw error}
   }
   send(event){if(this.socket?.readyState===WebSocket.OPEN)this.socket.send(JSON.stringify(event))}
+  takeAnalysisAudio(){
+    const frames=this.analysisFrames;const seconds=this.analysisBytes/48000;
+    this.analysisFrames=[];this.analysisBytes=0;
+    if(seconds<.5)return null;
+    const parts=frames.map(frame=>String.fromCharCode(...new Uint8Array(frame)));
+    return {audio:btoa(parts.join('')),seconds};
+  }
   resetVad(){this.preRoll=[];this.speechHits=0;this.silentFrames=0;this.turnFrames=0;this.turnActive=false;}
   captureTurn(bytes){
     const view=new DataView(bytes);let sum=0;for(let i=0;i<view.byteLength;i+=2){const value=view.getInt16(i,true)/32768;sum+=value*value;}
@@ -141,6 +150,7 @@ export class SkyTruongVoice {
   fail(error){this.close();this.onError(error)}
   close(){
     this.resetVad();
+    this.analysisFrames=[];this.analysisBytes=0;
     ++this.epoch;this.starting=false;this.stream?.getTracks().forEach(track=>track.stop());this.stream=null;
     this.capture?.disconnect();this.input?.disconnect();this.silent?.disconnect();this.capture=null;this.input=null;this.silent=null;
     this.clearPlayback();const socket=this.socket;this.socket=null;if(socket){socket.onclose=null;socket.onmessage=null;socket.onerror=null;socket.close()}

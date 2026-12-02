@@ -110,6 +110,8 @@ class Database:
         CREATE INDEX IF NOT EXISTS threads_family_member ON threads(family_id,member_id);
         CREATE TABLE IF NOT EXISTS health_entries(id TEXT PRIMARY KEY, family_id TEXT NOT NULL REFERENCES families(id), member_id TEXT NOT NULL REFERENCES members(id), kind TEXT NOT NULL, date TEXT NOT NULL, name TEXT NOT NULL, value REAL, unit TEXT NOT NULL, low REAL, high REAL, note TEXT NOT NULL, shared INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS health_family_date ON health_entries(family_id,date);
+        CREATE TABLE IF NOT EXISTS audio_observations(id TEXT PRIMARY KEY, family_id TEXT NOT NULL REFERENCES families(id), member_id TEXT NOT NULL REFERENCES members(id), date TEXT NOT NULL, flags TEXT NOT NULL, evidence TEXT NOT NULL, quality TEXT NOT NULL, created TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS audio_observations_family_date ON audio_observations(family_id,date);
         ''')
 
 
