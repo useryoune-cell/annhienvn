@@ -1,7 +1,11 @@
 import math
+import os
+import re
 from datetime import date, timedelta
 from fastapi import Request
+from .care import ProviderError
 from .core import caregiver, fail, json_response, now, today, uid, visible
+from .persona import ADDRESS_SELF, address_for
 
 
 def valid_day(value):
@@ -13,7 +17,35 @@ def valid_day(value):
         return False
 
 
-def install(app, db):
+def install(app, db, care, limiter):
+    @app.post('/api/health/camera-pulse/explain')
+    async def explain_camera_pulse(request: Request):
+        limiter.check(request, 'camera_pulse_ai', 5, 60)
+        data = request.state.payload
+        bpm, quality, seconds = data.get('bpm'), data.get('quality'), data.get('seconds')
+        if type(bpm) is not int or not 40 <= bpm <= 190 or type(quality) not in (int, float) or not math.isfinite(quality) or not 0 <= quality <= 1 or type(seconds) not in (int, float) or not 15 <= seconds <= 30:
+            fail(400, 'Kết quả đo mạch chưa hợp lệ.')
+        address = address_for(request.state.member)
+        instructions = (f'Gọi người dùng là "{address}", xưng "{ADDRESS_SELF[address]}".\n'
+                        'Giải thích bằng tiếng Việt trong tối đa 3 câu: đây là nhịp mạch ước tính từ camera điện thoại, chỉ để tham khảo. '
+                        'Không suy ra hoặc nêu giá trị SpO2, không chẩn đoán hay kết luận bình thường/bất thường chỉ từ chỉ số này. '
+                        'Nếu cần SpO2, hướng dẫn dùng máy đo kẹp ngón tay đã được kiểm chứng. '
+                        'Nếu người dùng có khó thở nặng, đau ngực hoặc tím tái, khuyên tìm cấp cứu ngay.')
+        body = {'model': os.getenv('SKYTRUONG_CHAT_MODEL', 'gpt-6.2-sol'), 'store': False, 'instructions': instructions,
+                'input': [{'role': 'user', 'content': [{'type': 'input_text', 'text': f'Tín hiệu camera trong {seconds:.0f} giây: nhịp mạch ước tính {bpm} lần/phút, độ rõ tín hiệu {quality:.2f}. Hãy giải thích giới hạn của kết quả này.'}]}],
+                'max_output_tokens': 250}
+        try:
+            result = await care.upstream(body, key=os.getenv('SKYTRUONG_VOICE_API_KEY') or os.getenv('SKYTRUONG_API_KEY'))
+        except ProviderError as error:
+            fail(502, str(error))
+        parts = [part.get('text', '') for item in result.get('output', []) if item.get('type') == 'message' and item.get('role') == 'assistant' for part in item.get('content', []) if part.get('type') == 'output_text']
+        answer = '\n'.join(parts).strip()
+        if not answer:
+            fail(502, 'AI chưa giải thích được kết quả. Vui lòng thử lại.')
+        if re.search(r'\b\d{1,3}\s*%', answer):
+            answer = 'Đây chỉ là nhịp mạch tham khảo từ camera. Chức năng này không đo được SpO₂; nếu cần biết oxy máu, hãy dùng máy đo kẹp ngón tay đã được kiểm chứng.'
+        return {'message': answer[:1500]}
+
     @app.post('/api/health')
     async def create(request: Request):
         data, member = request.state.payload, request.state.member

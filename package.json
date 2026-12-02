@@ -5,12 +5,13 @@
   "type": "module",
   "scripts": {
     "start": "node scripts/start-python.mjs",
-    "check": "node scripts/start-python.mjs -m compileall -q backend server.py scripts/test_realtime.py scripts/check_realtime_provider.py && node --check public/health.js && node --check public/read-aloud.js && node --check public/app.js && node --check public/skytruong-voice-client.js && node --check public/audio-capture.js && node --check public/sw.js",
+    "check": "node scripts/start-python.mjs -m compileall -q backend server.py scripts/test_realtime.py scripts/check_realtime_provider.py && node --check public/health.js && node --check public/camera-pulse.js && node --check public/read-aloud.js && node --check public/app.js && node --check public/skytruong-voice-client.js && node --check public/audio-capture.js && node --check public/sw.js",
     "test:smoke": "node scripts/smoke.mjs",
     "check:voice": "node scripts/start-python.mjs scripts/check_realtime_provider.py",
     "test:voice": "node scripts/voice-smoke.mjs",
     "test": "npm run check && node scripts/run-tests.mjs",
-    "test:family": "node scripts/family-test.mjs"
+    "test:family": "node scripts/family-test.mjs",
+    "test:camera": "node scripts/camera-pulse-test.mjs"
   },
   "engines": {
     "node": ">=24"

@@ -108,6 +108,6 @@ async def health():
 
 family.install(app, limiter)
 care.install(app, limiter)
-install_health(app, db)
+install_health(app, db, care, limiter)
 realtime.install(app, limiter)
 app.mount('/', StaticFiles(directory=ROOT / 'public', html=True), name='frontend')

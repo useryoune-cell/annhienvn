@@ -55,8 +55,8 @@ class Care:
             raise
         return item
 
-    async def upstream(self, body):
-        key = os.getenv('SKYTRUONG_API_KEY')
+    async def upstream(self, body, key=None):
+        key = key or os.getenv('SKYTRUONG_API_KEY')
         if not key:
             raise ProviderError(503, 'missing_key', 'Chưa cấu hình khóa API trên máy chủ.')
         async with httpx.AsyncClient(timeout=120, follow_redirects=False) as client:

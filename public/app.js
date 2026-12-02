@@ -1,5 +1,5 @@
 import { SkyTruongVoice } from './skytruong-voice-client.js';
-import { renderHealth } from './health.js';
+import { renderHealth, stopCameraPulse } from './health.js';
 import { createReader } from './read-aloud.js';
 
 const $ = selector => document.querySelector(selector);
@@ -99,6 +99,7 @@ function markdown(parent, text) {
 }
 function showLogin() {
  reader.stop();
+ stopCameraPulse();
  clearTimeout(toastTimeout);$('#toast').hidden=true;resetJoinFlow();
  state.auth=null;state.familyData=null;state.historyMember='all';
  if (state.voice) void stopVoice();
@@ -128,6 +129,7 @@ function resetThread() {
 async function navigate(page, { updateHash = true, threadId = null } = {}) {
  reader.stop();
  if (!names[page]) page = 'home';
+ if (page !== 'family') stopCameraPulse();
  if(descriptions[page]&&!state.auth?.member){page='family';toast('Tạo gia đình hoặc nhập mã gia đình trước khi bắt đầu nhé.');}
  if ((state.voice || state.voiceBusy) && (page !== 'companion' || (threadId && threadId !== state.thread?.id))) await stopVoice();
  if ((state.sending||state.imageBusy) && (page !== state.page || (threadId && threadId !== state.thread?.id))) { toast('Mình đang xử lý. Bạn chờ xong rồi chuyển cuộc trò chuyện nhé.'); return; }
@@ -556,7 +558,7 @@ $('#native-install').addEventListener('click', async () => { if (!installPrompt)
 function updateOnline() { $('#offline-banner').hidden = navigator.onLine; }
 window.addEventListener('online', updateOnline); window.addEventListener('offline', updateOnline); updateOnline();
 window.addEventListener('beforeunload', event => { if (state.voice || state.sending || state.pendingSaves.size) { event.preventDefault(); event.returnValue = ''; } });
-window.addEventListener('pagehide', () => { reader.stop();if (state.recorder?.state === 'recording') state.recorder.stop(); state.voice?.close(); });
+window.addEventListener('pagehide', () => { reader.stop();stopCameraPulse();if (state.recorder?.state === 'recording') state.recorder.stop(); state.voice?.close(); });
 $('#today-label').textContent = new Intl.DateTimeFormat('vi-VN', { timeZone: 'Asia/Bangkok', weekday: 'long', day: 'numeric', month: 'long' }).format(new Date());
 const hour = Number(new Intl.DateTimeFormat('en-GB', { timeZone: 'Asia/Bangkok', hour: 'numeric', hourCycle: 'h23' }).format(new Date()));
 $('#greeting').textContent = `${hour < 12 ? 'Chào buổi sáng ☀️' : hour < 18 ? 'Chào buổi chiều 🌤️' : 'Chào buổi tối 🌙'}\nNhà mình khỏe chứ?`;
