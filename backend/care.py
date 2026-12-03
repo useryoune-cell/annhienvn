@@ -1,3 +1,4 @@
+import asyncio
 import base64
 import json
 import logging
@@ -54,10 +55,15 @@ class Care:
     def __init__(self, db):
         self.db = db
         self.busy = set()
+        self.upstream_locks = {}
+        self.inactive_keys = set()
         self.base = os.getenv('SKYTRUONG_BASE_URL', 'https://api.skytruong.com/v1').rstrip('/')
         parsed = urlparse(self.base)
         if parsed.scheme != 'https' or parsed.hostname != 'api.skytruong.com' or parsed.port not in (None, 443) or parsed.username or parsed.password:
             raise ValueError('Unexpected API origin')
+
+    def provider_lock(self, key):
+        return self.upstream_locks.setdefault(key, asyncio.Lock())
 
     def thread(self, member, thread_id, write=False):
         row = self.db.one('SELECT t.*,m.name AS member_name FROM threads t LEFT JOIN members m ON m.id=t.member_id WHERE t.id=?', (thread_id if isinstance(thread_id, str) else '',))
@@ -86,15 +92,32 @@ class Care:
         return item
 
     async def upstream(self, body, key=None):
-        key = key or os.getenv('SKYTRUONG_API_KEY')
-        if not key:
+        primary = key or os.getenv('SKYTRUONG_API_KEY')
+        voice_key = os.getenv('SKYTRUONG_VOICE_API_KEY') if key is None else None
+        if not primary:
+            primary = voice_key
+        if not primary:
             raise ProviderError(503, 'missing_key', 'Chưa cấu hình khóa API trên máy chủ.')
-        async with httpx.AsyncClient(timeout=120, follow_redirects=False) as client:
-            response = await client.post(self.base + '/responses', headers={'Authorization': 'Bearer ' + key}, json=body)
-        try:
-            result = response.json()
-        except ValueError:
-            result = {}
+        if primary in self.inactive_keys and voice_key and voice_key != primary:
+            primary = voice_key
+
+        async def call(api_key):
+            # Smooth bursts of Responses calls sharing one key within this worker.
+            lock = self.provider_lock(api_key)
+            async with lock:
+                async with httpx.AsyncClient(timeout=120, follow_redirects=False) as client:
+                    response = await client.post(self.base + '/responses', headers={'Authorization': 'Bearer ' + api_key}, json=body)
+            try:
+                result = response.json()
+            except ValueError:
+                result = {}
+            return response, result
+
+        response, result = await call(primary)
+        code = (result.get('error') or {}).get('code')
+        if voice_key and voice_key != primary and (response.status_code == 401 or code == 'key_inactive'):
+            self.inactive_keys.add(primary)
+            response, result = await call(voice_key)
         if response.status_code >= 300:
             code = result.get('error', {}).get('code', 'upstream_error')
             message = 'Dịch vụ đang giới hạn lượt. Vui lòng chờ rồi thử lại.' if response.status_code == 429 else 'Hạn mức API đã hết. Vui lòng kiểm tra gói SkyTruong.' if response.status_code == 402 else f'Dịch vụ AI chưa phản hồi thành công (HTTP {response.status_code}). Vui lòng thử lại.'

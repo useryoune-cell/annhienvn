@@ -126,7 +126,9 @@ class Limiter:
             for key in list(self.buckets):
                 if not self.buckets[key] or moment - self.buckets[key][-1] > 900:
                     del self.buckets[key]
-        key = (name, request.client.host if request.client else 'unknown')
+        member = getattr(request.state, 'member', None)
+        identity = ('member', member['id']) if member else ('ip', request.client.host if request.client else 'unknown')
+        key = (name, identity)
         bucket = self.buckets[key]
         while bucket and bucket[0] <= moment - seconds:
             bucket.popleft()

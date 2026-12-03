@@ -31,7 +31,9 @@ def install(app, db, care, limiter):
 
     async def run_audio_assessment(job_id, raw, family_id, member_id):
         try:
-            result = await analyze_pcm(raw)
+            key = os.getenv('SKYTRUONG_AUDIO_ANALYSIS_API_KEY') or os.getenv('SKYTRUONG_VOICE_API_KEY') or os.getenv('SKYTRUONG_API_KEY')
+            async with care.provider_lock(key):
+                result = await analyze_pcm(raw)
             flags = [label for label in LABELS if result[label] == 'possible']
             if flags:
                 db.run('INSERT INTO audio_observations VALUES (?,?,?,?,?,?,?,?)',
