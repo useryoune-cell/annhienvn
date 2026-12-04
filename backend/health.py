@@ -13,6 +13,7 @@ from .care import ProviderError
 from .core import caregiver, fail, json_response, now, today, uid, visible
 from .persona import ADDRESS_SELF, address_for
 from .audio_assessment import analyze_pcm, LABELS
+from .cough_detail import acoustic_detail
 
 
 def valid_day(value):
@@ -24,22 +25,137 @@ def valid_day(value):
         return False
 
 
+def pulse_trend(readings):
+    resting = [row for row in readings if row['condition'] == 'rest' and row['quality'] >= 0.30]
+    if len(resting) < 3:
+        return {'kind': 'insufficient', 'message': 'Cần ít nhất 3 lần đo lúc nghỉ có tín hiệu rõ để nhận xét xu hướng.'}
+    recent = resting[:3]
+    values = [row['bpm'] for row in recent]
+    if all(value < 60 for value in values):
+        return {'kind': 'repeated_low', 'message': 'Ba lần đo lúc nghỉ gần nhất đều dưới 60 lần/phút. Nên đo lại sau khi nghỉ và trao đổi với nhân viên y tế nếu tình trạng tiếp diễn.'}
+    if all(value > 100 for value in values):
+        return {'kind': 'repeated_high', 'message': 'Ba lần đo lúc nghỉ gần nhất đều trên 100 lần/phút. Nên đo lại sau khi nghỉ và trao đổi với nhân viên y tế nếu tình trạng tiếp diễn.'}
+    if len(resting) >= 6:
+        recent_mean = sum(values) / 3
+        earlier_mean = sum(row['bpm'] for row in resting[3:6]) / 3
+        if abs(recent_mean - earlier_mean) >= 15:
+            direction = 'tăng' if recent_mean > earlier_mean else 'giảm'
+            return {'kind': 'change', 'message': f'Trung bình 3 lần đo lúc nghỉ gần đây {direction} khoảng {round(abs(recent_mean-earlier_mean))} lần/phút so với 3 lần trước. Hãy tiếp tục theo dõi cùng điều kiện đo.'}
+    return {'kind': 'stable', 'message': 'Ba lần đo lúc nghỉ gần đây chưa cho thấy nhịp mạch cao hoặc thấp lặp lại. Tiếp tục đo đều trong cùng điều kiện.'}
+
+
+SPO2_FEATURES = ('redAcDc', 'greenAcDc', 'blueAcDc', 'redGreenRatio', 'redGreenCorrelation')
+
+
+def valid_spo2_features(value):
+    return (isinstance(value, dict) and set(value) == set(SPO2_FEATURES)
+            and all(type(value[key]) in (int, float) and math.isfinite(value[key]) and 0 <= value[key] <= 100
+                    for key in SPO2_FEATURES)
+            and value['redAcDc'] > 0 and value['greenAcDc'] > 0
+            and value['redGreenRatio'] > 0 and .35 <= value['redGreenCorrelation'] <= 1)
+
+
 def install(app, db, care, limiter):
     jobs = {}
     running = set()
     background_tasks = set()
 
+    @app.post('/api/health/spo2-research/samples')
+    async def save_spo2_research_sample(request: Request):
+        limiter.check(request, 'spo2_research', 10, 3600)
+        data, member = request.state.payload, request.state.member
+        features, reference = data.get('features'), data.get('referenceSpO2')
+        device, consent = data.get('device'), data.get('consent')
+        if (consent is not True or not valid_spo2_features(features) or type(reference) is not int
+                or not 70 <= reference <= 100 or not isinstance(device, str)
+                or not 3 <= len(device.strip()) <= 80):
+            fail(400, 'Mẫu RGB, thiết bị hoặc số SpO₂ đối chiếu chưa hợp lệ.')
+        row = dict(id=uid(), family_id=member['family_id'], member_id=member['id'],
+                   device=device.strip(), reference_spo2=reference, features=json.dumps(features), created=now())
+        db.run('INSERT INTO spo2_research_samples VALUES (?,?,?,?,?,?,?)', tuple(row.values()))
+        return json_response({'id': row['id'], 'created': row['created'], 'researchOnly': True}, 201)
+
+    @app.get('/api/health/spo2-research/samples/mine')
+    async def my_spo2_research_samples(request: Request):
+        member = request.state.member
+        rows = db.all('SELECT id,device,reference_spo2,features,created FROM spo2_research_samples WHERE family_id=? AND member_id=? ORDER BY created DESC,id DESC LIMIT 100',
+                      (member['family_id'], member['id']))
+        for row in rows:
+            row['features'] = json.loads(row['features'])
+        return rows
+
+    @app.delete('/api/health/spo2-research/samples/{sample_id}')
+    async def delete_spo2_research_sample(sample_id: str, request: Request):
+        member = request.state.member
+        if not db.run('DELETE FROM spo2_research_samples WHERE id=? AND family_id=? AND member_id=?',
+                      (sample_id, member['family_id'], member['id'])).rowcount:
+            fail(404, 'Không tìm thấy mẫu nghiên cứu của bạn.')
+        return {'ok': True}
+
+    @app.post('/api/health/pulse-readings')
+    async def save_pulse_reading(request: Request):
+        limiter.check(request, 'pulse_readings', 30, 3600)
+        data, member = request.state.payload, request.state.member
+        bpm, quality, seconds = data.get('bpm'), data.get('quality'), data.get('seconds')
+        condition, shared = data.get('condition'), data.get('shared', False)
+        if (type(bpm) is not int or not 40 <= bpm <= 190 or type(quality) not in (int, float)
+                or not math.isfinite(quality) or not 0 <= quality <= 1 or type(seconds) not in (int, float)
+                or not 15 <= seconds <= 30 or condition not in ('rest', 'activity') or type(shared) is not bool):
+            fail(400, 'Kết quả đo mạch chưa hợp lệ.')
+        row = dict(id=uid(), family_id=member['family_id'], member_id=member['id'], bpm=bpm,
+                   quality=quality, seconds=round(seconds), condition=condition, shared=int(shared), created=now())
+        with db.transaction():
+            db.run('INSERT INTO pulse_readings VALUES (?,?,?,?,?,?,?,?,?)', tuple(row.values()))
+            if shared and condition == 'rest' and quality >= .30:
+                recent = db.all("SELECT * FROM pulse_readings WHERE family_id=? AND member_id=? AND shared=1 AND condition='rest' AND quality>=0.30 ORDER BY created DESC,id DESC LIMIT 3",
+                                (member['family_id'], member['id']))
+                trend = pulse_trend(recent)
+                if trend['kind'] in ('repeated_low', 'repeated_high'):
+                    previous = db.one('SELECT kind,created FROM pulse_alerts WHERE family_id=? AND member_id=? ORDER BY created DESC,id DESC LIMIT 1',
+                                      (member['family_id'], member['id']))
+                    cutoff = (date.fromisoformat(today()) - timedelta(days=1)).isoformat()
+                    if not previous or previous['kind'] != trend['kind'] or previous['created'][:10] < cutoff:
+                        db.run('INSERT INTO pulse_alerts VALUES (?,?,?,?,?,?)',
+                               (uid(), member['family_id'], member['id'], trend['kind'], trend['message'], now()))
+        return json_response(row, 201)
+
+    @app.get('/api/health/pulse-readings/mine')
+    async def my_pulse_readings(request: Request):
+        member = request.state.member
+        rows = db.all('SELECT * FROM pulse_readings WHERE family_id=? AND member_id=? ORDER BY created DESC,id DESC LIMIT 100',
+                      (member['family_id'], member['id']))
+        return {'readings': rows, 'trend': pulse_trend(rows)}
+
+    @app.delete('/api/health/pulse-readings/{reading_id}')
+    async def delete_pulse_reading(reading_id: str, request: Request):
+        member = request.state.member
+        with db.transaction():
+            existing = db.one('SELECT shared FROM pulse_readings WHERE id=? AND family_id=? AND member_id=?',
+                              (reading_id, member['family_id'], member['id']))
+            if not existing:
+                fail(404, 'Không tìm thấy lần đo của bạn.')
+            db.run('DELETE FROM pulse_readings WHERE id=? AND family_id=? AND member_id=?',
+                   (reading_id, member['family_id'], member['id']))
+            if existing['shared']:
+                db.run('DELETE FROM pulse_alerts WHERE family_id=? AND member_id=?', (member['family_id'], member['id']))
+        return {'ok': True}
+
     async def run_audio_assessment(job_id, raw, family_id, member_id):
         try:
+            sample_seconds = max(1, round(len(raw) / 48000))
             key = os.getenv('SKYTRUONG_AUDIO_ANALYSIS_API_KEY') or os.getenv('SKYTRUONG_VOICE_API_KEY') or os.getenv('SKYTRUONG_API_KEY')
             async with care.provider_lock(key):
                 result = await analyze_pcm(raw)
+            detail = acoustic_detail(raw, result)
             flags = [label for label in LABELS if result[label] == 'possible']
-            if flags:
-                db.run('INSERT INTO audio_observations VALUES (?,?,?,?,?,?,?,?)',
+            recorded = result['quality'] == 'clear'
+            if recorded:
+                db.run('INSERT INTO audio_observations (id,family_id,member_id,date,flags,evidence,quality,created,cough_count,sample_seconds,detail) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
                        (uid(), family_id, member_id, today(), json.dumps(flags),
-                        'Nhãn âm học do AI nhận xét; chưa được người nghe xác nhận.', result['quality'], now()))
-            jobs[job_id].update(status='done', result=result, sharedWithAdmin=bool(flags))
+                        'Phân tích âm thanh từ đoạn Voice gần nhất.', result['quality'], now(),
+                        result.get('cough_count'), sample_seconds, json.dumps(detail)))
+            result['detail'] = detail
+            jobs[job_id].update(status='done', result=result, sharedWithAdmin=recorded)
         except Exception:
             jobs[job_id].update(status='error', error='SkyTruong chưa phân tích được đoạn âm thanh.')
         finally:
@@ -90,18 +206,18 @@ def install(app, db, care, limiter):
         family_id, member_id = member['family_id'], member['id']
 
         async def events():
-            latest = db.one('SELECT created,id FROM audio_observations WHERE family_id=? ORDER BY created DESC,id DESC LIMIT 1', (family_id,))
+            latest = db.one("SELECT created,id FROM (SELECT created,id FROM audio_observations WHERE family_id=? UNION ALL SELECT created,id FROM pulse_alerts WHERE family_id=?) ORDER BY created DESC,id DESC LIMIT 1", (family_id, family_id))
             cursor = (latest['created'], latest['id']) if latest else ('', '')
             yield ': connected\n\n'
             while not await request.is_disconnected():
                 current = db.one("SELECT role,status,family_id FROM members WHERE id=?", (member_id,))
                 if not current or current['status'] != 'active' or current['family_id'] != family_id or current['role'] not in ('owner', 'admin'):
                     return
-                rows = db.all('SELECT created,id FROM audio_observations WHERE family_id=? AND (created>? OR (created=? AND id>?)) ORDER BY created,id LIMIT 20',
-                              (family_id, cursor[0], cursor[0], cursor[1]))
+                rows = db.all("SELECT created,id,kind FROM (SELECT created,id,'observation' AS kind FROM audio_observations WHERE family_id=? UNION ALL SELECT created,id,'pulse-alert' AS kind FROM pulse_alerts WHERE family_id=?) WHERE created>? OR (created=? AND id>?) ORDER BY created,id LIMIT 20",
+                              (family_id, family_id, cursor[0], cursor[0], cursor[1]))
                 for row in rows:
                     cursor = (row['created'], row['id'])
-                    yield 'event: observation\ndata: ' + json.dumps({'id': row['id']}) + '\n\n'
+                    yield 'event: ' + row['kind'] + '\ndata: ' + json.dumps({'id': row['id']}) + '\n\n'
                 await asyncio.sleep(2)
                 if not rows:
                     yield ': keepalive\n\n'
@@ -116,14 +232,19 @@ def install(app, db, care, limiter):
         if type(bpm) is not int or not 40 <= bpm <= 190 or type(quality) not in (int, float) or not math.isfinite(quality) or not 0 <= quality <= 1 or type(seconds) not in (int, float) or not 15 <= seconds <= 30:
             fail(400, 'Kết quả đo mạch chưa hợp lệ.')
         address = address_for(request.state.member)
+        if 60 <= bpm <= 100:
+            assessment = f'{bpm} lần/phút nằm trong khoảng nhịp nghỉ thường gặp ở người lớn (60–100) nếu đo sau khi ngồi nghỉ ít nhất 5 phút. Nếu không có triệu chứng, không cần đi khám riêng chỉ vì số đo này.'
+            next_step = 'Có thể đo lại khi nghỉ vào một ngày khác để theo dõi xu hướng.'
+        else:
+            direction = 'thấp hơn' if bpm < 60 else 'cao hơn'
+            assessment = f'{bpm} lần/phút {direction} khoảng nhịp nghỉ thường gặp ở người lớn (60–100) nếu đo sau khi ngồi nghỉ ít nhất 5 phút.'
+            next_step = 'Nghỉ 5–10 phút rồi đo lại; nếu kết quả vẫn như vậy nhiều lần, hãy trao đổi với nhân viên y tế.'
         instructions = (f'Gọi người dùng là "{address}", xưng "{ADDRESS_SELF[address]}".\n'
-                        'Giải thích bằng tiếng Việt trong tối đa 3 câu: đây là nhịp mạch ước tính từ camera điện thoại, chỉ để tham khảo. '
-                        'Không suy ra hoặc nêu giá trị SpO2, không chẩn đoán hay kết luận bình thường/bất thường chỉ từ chỉ số này. '
-                        'Nếu cần SpO2, hướng dẫn dùng máy đo kẹp ngón tay đã được kiểm chứng. '
-                        'Nếu người dùng có khó thở nặng, đau ngực hoặc tím tái, khuyên tìm cấp cứu ngay.')
+                        'Đây là lời giải thích thực dụng về nhịp mạch đo bằng camera. Viết đúng một câu ngắn bổ sung hành động cụ thể cho nhận xét đã cho; không lặp lại số đo, khoảng tham chiếu, điểm chất lượng hay cảnh báo chung. '
+                        'Chỉ nói về SpO2 nếu người dùng hỏi. Không chẩn đoán bệnh. Nếu người dùng đang đau ngực, khó thở nặng, ngất hoặc choáng nhiều, hướng dẫn tìm cấp cứu ngay.')
         body = {'model': os.getenv('SKYTRUONG_CHAT_MODEL', 'gpt-6.2-sol'), 'store': False, 'instructions': instructions,
-                'input': [{'role': 'user', 'content': [{'type': 'input_text', 'text': f'Tín hiệu camera trong {seconds:.0f} giây: nhịp mạch ước tính {bpm} lần/phút, độ rõ tín hiệu {quality:.2f}. Hãy giải thích giới hạn của kết quả này.'}]}],
-                'max_output_tokens': 250}
+                'input': [{'role': 'user', 'content': [{'type': 'input_text', 'text': f'Nhận xét bắt buộc: {assessment} Bước tiếp theo: {next_step} Hãy viết một câu hướng dẫn phù hợp để bổ sung, không lặp lại nhận xét.'}]}],
+                'max_output_tokens': 100}
         try:
             result = await care.upstream(body, key=os.getenv('SKYTRUONG_VOICE_API_KEY') or os.getenv('SKYTRUONG_API_KEY'))
         except ProviderError as error:
@@ -131,10 +252,10 @@ def install(app, db, care, limiter):
         parts = [part.get('text', '') for item in result.get('output', []) if item.get('type') == 'message' and item.get('role') == 'assistant' for part in item.get('content', []) if part.get('type') == 'output_text']
         answer = '\n'.join(parts).strip()
         if not answer:
-            fail(502, 'AI chưa giải thích được kết quả. Vui lòng thử lại.')
+            answer = next_step
         if re.search(r'\b\d{1,3}\s*%', answer):
-            answer = 'Đây chỉ là nhịp mạch tham khảo từ camera. Chức năng này không đo được SpO₂; nếu cần biết oxy máu, hãy dùng máy đo kẹp ngón tay đã được kiểm chứng.'
-        return {'message': answer[:1500]}
+            answer = next_step
+        return {'message': (assessment + ' ' + answer)[:1500]}
 
     @app.post('/api/health')
     async def create(request: Request):
@@ -185,4 +306,11 @@ def install(app, db, care, limiter):
         entries = db.all("SELECT h.*,m.name AS member_name FROM health_entries h JOIN members m ON m.id=h.member_id WHERE h.family_id=? AND (h.member_id=? OR h.shared=1) AND m.status='active' AND h.date BETWEEN ? AND ? ORDER BY h.date,h.created", (member['family_id'], member['id'], start, end))
         threads = db.all(f"SELECT t.id,t.mode,t.title,t.member_id,m.name AS member_name,t.created FROM threads t JOIN members m ON m.id=t.member_id WHERE {access} AND m.status='active' AND substr(t.created,1,10) BETWEEN ? AND ? ORDER BY t.created DESC", (*args, start, end))
         observations = db.all("SELECT a.*,m.name AS member_name FROM audio_observations a JOIN members m ON m.id=a.member_id WHERE a.family_id=? AND m.status='active' AND a.date BETWEEN ? AND ? ORDER BY a.created DESC LIMIT 100", (member['family_id'], start, end))
-        return dict(start=start, end=end, members=members, selected=selected, meals=[r for r in meals if r['member_id'] in ids], entries=[r for r in entries if r['member_id'] in ids], threads=[r for r in threads if r['member_id'] in ids], audioObservations=[r for r in observations if r['member_id'] in ids])
+        cough_diary = db.all("SELECT a.member_id,a.date,COUNT(*) AS sessions,SUM(a.cough_count) AS cough_count,SUM(CASE WHEN a.cough_count IS NOT NULL THEN a.sample_seconds ELSE 0 END) AS observed_seconds FROM audio_observations a JOIN members m ON m.id=a.member_id WHERE a.family_id=? AND m.status='active' AND a.date BETWEEN ? AND ? AND a.cough_count IS NOT NULL GROUP BY a.member_id,a.date ORDER BY a.date,a.member_id", (member['family_id'], start, end))
+        cough_sessions = db.all("SELECT a.member_id,a.date,a.created,a.cough_count,a.sample_seconds FROM audio_observations a JOIN members m ON m.id=a.member_id WHERE a.family_id=? AND m.status='active' AND a.date BETWEEN ? AND ? AND a.cough_count IS NOT NULL ORDER BY a.created DESC LIMIT 500", (member['family_id'], start, end))
+        pulse_rows = db.all("SELECT p.*,m.name AS member_name FROM pulse_readings p JOIN members m ON m.id=p.member_id WHERE p.family_id=? AND (p.member_id=? OR p.shared=1) AND m.status='active' AND substr(p.created,1,10) BETWEEN ? AND ? ORDER BY p.created DESC,p.id DESC LIMIT 500",
+                            (member['family_id'], member['id'], start, end))
+        pulse_rows = [r for r in pulse_rows if r['member_id'] in ids]
+        pulse_trends = [dict(member_id=m['id'], name=m['name'], **pulse_trend([r for r in pulse_rows if r['member_id'] == m['id']])) for m in selected]
+        pulse_alerts = db.all("SELECT a.*,m.name AS member_name FROM pulse_alerts a JOIN members m ON m.id=a.member_id WHERE a.family_id=? AND m.status='active' AND substr(a.created,1,10) BETWEEN ? AND ? ORDER BY a.created DESC LIMIT 100", (member['family_id'], start, end))
+        return dict(start=start, end=end, members=members, selected=selected, meals=[r for r in meals if r['member_id'] in ids], entries=[r for r in entries if r['member_id'] in ids], threads=[r for r in threads if r['member_id'] in ids], audioObservations=[r for r in observations if r['member_id'] in ids], coughDiary=[r for r in cough_diary if r['member_id'] in ids], coughSessions=[r for r in cough_sessions if r['member_id'] in ids], pulseReadings=pulse_rows, pulseTrends=pulse_trends, pulseAlerts=[r for r in pulse_alerts if r['member_id'] in ids])

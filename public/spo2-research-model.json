@@ -1,0 +1,67 @@
+{
+  "features": [
+    "redAcDc",
+    "greenAcDc",
+    "blueAcDc",
+    "redGreenRatio",
+    "redGreenCorrelation"
+  ],
+  "center": [
+    0.013325149605343124,
+    0.02110973165058795,
+    0.014531375665031121,
+    0.6380322041969797,
+    0.9514558498445199
+  ],
+  "scale": [
+    0.006578160303978676,
+    0.009903594278021349,
+    0.006882476996357478,
+    0.1542260342063868,
+    0.1362557895477847
+  ],
+  "weights": [
+    87.91074530128074,
+    -0.2974272528845112,
+    4.599558775398358,
+    -7.49183097947785,
+    -1.0232904490348362,
+    2.063668591024543
+  ],
+  "min": [
+    0.0014581957214462827,
+    0.001674661082881957,
+    0.0016517533738210544,
+    0.2378165191990504,
+    0.3512025064487989
+  ],
+  "max": [
+    0.04268881269008975,
+    0.05841637039335977,
+    0.04597514073185709,
+    1.787260279031293,
+    0.9998385878202838
+  ],
+  "status": "experimental_phone_only",
+  "source": "Hoffman et al., npj Digital Medicine 2022; DOI:10.1038/s41746-022-00665-y",
+  "dataset": "https://github.com/ubicomplab/oximetry-phone-cam-data",
+  "datasetSha256": "e868252e19c3a7c13ecd96c51a4a92080745f12ad6c928e512667facfd695ac1",
+  "license": "MIT",
+  "participants": 6,
+  "samples": 2657,
+  "validation": {
+    "method": "leave-one-participant-out",
+    "mae": 6.449,
+    "rmse": 7.994,
+    "bias": 0.055,
+    "perParticipantMae": {
+      "0": 7.342,
+      "1": 5.46,
+      "2": 6.475,
+      "3": 7.496,
+      "4": 6.447,
+      "5": 5.888
+    }
+  },
+  "warning": "Study phone and camera settings differ from this web app; no cross-device validation."
+}

@@ -34,7 +34,7 @@ export class SkyTruongVoice {
       this.socket.onerror=()=>{if(epoch===this.epoch)this.fail(Error("Voice connection failed"))};
       this.socket.onclose=()=>{if(epoch===this.epoch){this.close();this.onEvent({type:"skytruong.client.closed"})}};
       await new Promise((resolve,reject)=>{
-        const timeout=setTimeout(()=>reject(Error("Voice connection timeout")),50000);
+        const timeout=setTimeout(()=>reject(Error("Voice connection timeout")),360000);
         const ready=e=>{try{const event=JSON.parse(e.data);if(event.type==='error'){clearTimeout(timeout);const error=Error(event.error?.message||'Voice provider error');error.code=event.error?.code;reject(error);}if(event.type==="session.updated"){clearTimeout(timeout);this.socket?.removeEventListener("message",ready);resolve()}}catch{}};
         this.socket.addEventListener("message",ready);
         this.socket.addEventListener("error",()=>{clearTimeout(timeout);reject(Error("Voice connection failed"))},{once:true});

@@ -15,7 +15,8 @@ from websockets.exceptions import InvalidStatus
 
 async def main():
     with tempfile.TemporaryDirectory(prefix='python-realtime-') as folder:
-        os.environ.update(DATA_DIR=folder, APP_ENV='test', SKYTRUONG_API_KEY='test-only-secret')
+        os.environ.update(DATA_DIR=folder, APP_ENV='test', SKYTRUONG_API_KEY='test-only-secret',
+                          SKYTRUONG_VOICE_API_KEY='test-only-secret')
         from backend.main import app, db, realtime
         from backend.family import password_hash
         from backend.realtime import clean_client_event
@@ -123,6 +124,24 @@ async def main():
                         break
                     await asyncio.sleep(.02)
                 assert not realtime.active
+                invite = db.one("SELECT invite_code FROM families WHERE name='Voice family'")['invite_code']
+                async with httpx.AsyncClient(base_url=base) as guest:
+                    joined = await guest.post('/api/join', json={'code': invite, 'name': 'Khách Voice'})
+                    assert joined.status_code == 201, joined.text
+                    guest_thread = (await guest.post('/api/threads', json={'mode': 'companion'})).json()
+                    guest_ticket = await guest.post('/api/voice/session', json={'threadId': guest_thread['id'], 'voice': 'marin'})
+                    assert guest_ticket.status_code == 200, guest_ticket.text
+                    guest_url = f'ws://127.0.0.1:{port}' + guest_ticket.json()['url']
+                    guest_headers = {'Cookie': '; '.join(f'{k}={v}' for k, v in guest.cookies.items()), 'Origin': base}
+                    async with connect(await ticket(), additional_headers=headers) as first:
+                        assert json.loads(await first.recv())['type'] == 'session.updated'
+                        configured = len(configs)
+                        async with connect(guest_url, additional_headers=guest_headers) as second:
+                            await asyncio.sleep(.15)
+                            assert len(configs) == configured, 'Second Voice opened provider before first finished'
+                            await first.close()
+                            assert json.loads(await asyncio.wait_for(second.recv(), 3))['type'] == 'session.updated'
+                            assert len(configs) == configured + 1
                 assert clean_client_event({'type': 'conversation.item.truncate', 'item_id': 'item_audio1', 'content_index': 0, 'audio_end_ms': -1}) is None
                 print('PASS: Python legacy Node password/login, proxy authorization, single-use tickets, PCM24k, native events, protected configuration and session cleanup.')
         finally:

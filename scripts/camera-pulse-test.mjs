@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { analyzePulse } from '../public/camera-pulse.js';
+import { analyzePulse, pulseFeedback } from '../public/camera-pulse.js';
 
 for (const bpm of [60, 72, 95, 120]) {
   const samples = [];
@@ -19,4 +19,6 @@ const noise = Array.from({ length: 401 }, (_, i) => {
   return { t: i * 50, r: 170 + (seed / 4294967296 - .5) * 6, g: 80 + ((seed >>> 8) / 16777216 - .5) * 6, b: 20 };
 });
 assert.equal(analyzePulse(noise), null);
+assert.match(pulseFeedback({bpm:86,quality:.47}),/trong khoảng nhịp nghỉ thường gặp/);
+assert.match(pulseFeedback({bpm:120,quality:.4}),/nghỉ 5–10 phút rồi đo lại/);
 console.log('PASS camera pulse synthetic rates and noise rejection');

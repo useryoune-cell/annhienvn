@@ -110,9 +110,23 @@ class Database:
         CREATE INDEX IF NOT EXISTS threads_family_member ON threads(family_id,member_id);
         CREATE TABLE IF NOT EXISTS health_entries(id TEXT PRIMARY KEY, family_id TEXT NOT NULL REFERENCES families(id), member_id TEXT NOT NULL REFERENCES members(id), kind TEXT NOT NULL, date TEXT NOT NULL, name TEXT NOT NULL, value REAL, unit TEXT NOT NULL, low REAL, high REAL, note TEXT NOT NULL, shared INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS health_family_date ON health_entries(family_id,date);
-        CREATE TABLE IF NOT EXISTS audio_observations(id TEXT PRIMARY KEY, family_id TEXT NOT NULL REFERENCES families(id), member_id TEXT NOT NULL REFERENCES members(id), date TEXT NOT NULL, flags TEXT NOT NULL, evidence TEXT NOT NULL, quality TEXT NOT NULL, created TEXT NOT NULL);
+        CREATE TABLE IF NOT EXISTS audio_observations(id TEXT PRIMARY KEY, family_id TEXT NOT NULL REFERENCES families(id), member_id TEXT NOT NULL REFERENCES members(id), date TEXT NOT NULL, flags TEXT NOT NULL, evidence TEXT NOT NULL, quality TEXT NOT NULL, created TEXT NOT NULL, cough_count INTEGER, sample_seconds INTEGER NOT NULL DEFAULT 0, detail TEXT NOT NULL DEFAULT '{}');
         CREATE INDEX IF NOT EXISTS audio_observations_family_date ON audio_observations(family_id,date);
+        CREATE TABLE IF NOT EXISTS pulse_readings(id TEXT PRIMARY KEY, family_id TEXT NOT NULL REFERENCES families(id), member_id TEXT NOT NULL REFERENCES members(id), bpm INTEGER NOT NULL, quality REAL NOT NULL, seconds INTEGER NOT NULL, condition TEXT NOT NULL CHECK(condition IN ('rest','activity')), shared INTEGER NOT NULL DEFAULT 0, created TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS pulse_readings_member_created ON pulse_readings(member_id,created DESC);
+        CREATE INDEX IF NOT EXISTS pulse_readings_family_created ON pulse_readings(family_id,created DESC);
+        CREATE TABLE IF NOT EXISTS pulse_alerts(id TEXT PRIMARY KEY, family_id TEXT NOT NULL REFERENCES families(id), member_id TEXT NOT NULL REFERENCES members(id), kind TEXT NOT NULL, message TEXT NOT NULL, created TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS pulse_alerts_family_created ON pulse_alerts(family_id,created DESC);
+        CREATE TABLE IF NOT EXISTS spo2_research_samples(id TEXT PRIMARY KEY, family_id TEXT NOT NULL REFERENCES families(id), member_id TEXT NOT NULL REFERENCES members(id), device TEXT NOT NULL, reference_spo2 INTEGER NOT NULL, features TEXT NOT NULL, created TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS spo2_research_member_created ON spo2_research_samples(member_id,created DESC);
         ''')
+        columns = {row['name'] for row in self.all('PRAGMA table_info(audio_observations)')}
+        if 'cough_count' not in columns:
+            self.run('ALTER TABLE audio_observations ADD COLUMN cough_count INTEGER')
+        if 'sample_seconds' not in columns:
+            self.run('ALTER TABLE audio_observations ADD COLUMN sample_seconds INTEGER NOT NULL DEFAULT 0')
+        if 'detail' not in columns:
+            self.run("ALTER TABLE audio_observations ADD COLUMN detail TEXT NOT NULL DEFAULT '{}'")
 
 
 class Limiter:

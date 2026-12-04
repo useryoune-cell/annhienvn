@@ -16,9 +16,17 @@ PROMPT = (
     'Bạn chỉ đánh giá đặc điểm NGHE ĐƯỢC trong đoạn âm thanh tiếng Việt này. '
     'Không dùng lời chép, nội dung người nói, bệnh sử hay suy đoán bệnh để làm bằng chứng âm học. '
     'Trả về đúng một JSON object, không Markdown: '
-    '{"quality":"clear|poor","cough":"possible|uncertain|not_observed",'
+    '{"quality":"clear|poor","cough":"possible|uncertain|not_observed","cough_count":0,'
     '"hoarse_voice":"possible|uncertain|not_observed",'
-    '"labored_breathing":"possible|uncertain|not_observed","evidence":"..."}. '
+    '"labored_breathing":"possible|uncertain|not_observed",'
+    '"cough_events":[],'
+    '"breathing_after_cough":"audible|labored|not_observed|uncertain","evidence":"..."}. '
+    'cough_count là số tiếng ho riêng biệt nghe được trong toàn bộ đoạn âm, không phải số từ "ho" được nói ra. '
+    'Đếm từng tiếng ho nghe rõ; không gộp nhiều tiếng liên tiếp thành một. '
+    'Nếu không nghe thấy ho thì cough_count=0; nếu không đếm chắc được thì cough_count=null. '
+    'cough_events ghi thời điểm bắt đầu/kết thúc của từng tiếng ho nghe rõ tính từ đầu đoạn âm bằng mili giây; tối đa 80 tiếng. '
+    'Không tạo mốc cho lời nói, hắng giọng hoặc tiếng ồn. Nếu không xác định được thời điểm thì để mảng rỗng. '
+    'breathing_after_cough chỉ nhận xét tiếng thở ngay sau cơn ho; audible là nghe rõ tiếng thở, labored là nghe thở gấp/nặng, not_observed là không nghe thấy trong đoạn này, uncertain khi khó phân biệt. '
     'Chỉ dùng possible khi thật sự nghe rõ dấu hiệu tương ứng. '
     'Nếu âm thanh không đủ rõ, đặt quality=poor và các nhãn uncertain. '
     'evidence tối đa 160 ký tự, mô tả âm thanh; không chép lời, không nêu tên, tuổi, bệnh hay phần trăm. '
@@ -38,9 +46,41 @@ def parse_assessment(text):
     evidence = value.get('evidence', '')
     if not isinstance(evidence, str) or len(evidence) > 160:
         raise ValueError('Invalid assessment evidence')
+    count = value.get('cough_count')
+    if count is not None and (type(count) is not int or not 0 <= count <= 120):
+        raise ValueError('Invalid cough count')
     if value['quality'] == 'poor':
         value.update({label: 'uncertain' for label in LABELS})
-    return {key: value[key] for key in ('quality', *LABELS)} | {'evidence': evidence.strip()}
+        count = None
+    elif value['cough'] == 'uncertain':
+        count = None
+    elif value['cough'] == 'not_observed':
+        count = 0
+    elif value['cough'] == 'possible' and count == 0:
+        count = None
+    events = value.get('cough_events', [])
+    if not isinstance(events, list) or len(events) > 80:
+        events = []
+    cleaned = []
+    for item in events:
+        if not isinstance(item, dict):
+            continue
+        start, end = item.get('start_ms'), item.get('end_ms')
+        if type(start) is int and type(end) is int and 0 <= start < end <= 60000 and 80 <= end - start <= 3000:
+            cleaned.append({'start_ms': start, 'end_ms': end})
+    cleaned.sort(key=lambda event: event['start_ms'])
+    events = []
+    for item in cleaned:
+        if not events or item['start_ms'] >= events[-1]['end_ms']:
+            events.append(item)
+    if value['quality'] == 'poor' or value['cough'] != 'possible':
+        events = []
+    breathing = value.get('breathing_after_cough', 'uncertain')
+    if breathing not in ('audible', 'labored', 'not_observed', 'uncertain') or not events:
+        breathing = 'uncertain'
+    return {key: value[key] for key in ('quality', *LABELS)} | {
+        'cough_count': count, 'cough_events': events,
+        'breathing_after_cough': breathing, 'evidence': evidence.strip()}
 
 
 async def analyze_pcm(raw):
@@ -75,7 +115,7 @@ async def analyze_pcm(raw):
                     raise RuntimeError('Provider assessment failed')
                 if kind == 'response.output_text.delta':
                     text += event.get('delta', '')
-                    if len(text) > 3000:
+                    if len(text) > 12000:
                         raise ValueError('Assessment too long')
                 if kind == 'response.done':
                     if not text:

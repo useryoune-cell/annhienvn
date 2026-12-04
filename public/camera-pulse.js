@@ -1,3 +1,5 @@
+import { extractRgbFeatures, rgbSignalChart, estimateRgbSpO2 } from './spo2-research.js';
+
 const TARGET_SECONDS = 20;
 let active = null;
 let generation = 0;
@@ -57,22 +59,49 @@ export function analyzePulse(samples) {
   return { bpm: Math.round(best.bpm), quality: Math.round(best.quality * 100) / 100, seconds: Math.round((samples.at(-1).t - samples[0].t) / 1000) };
 }
 
+export function pulseFeedback({ bpm, quality }) {
+  const clarity = quality >= .45 ? 'Tín hiệu khá rõ.' : 'Tín hiệu vừa đủ rõ.';
+  const meaning = bpm >= 60 && bpm <= 100
+    ? 'Nếu đo lúc ngồi nghỉ, số này nằm trong khoảng nhịp nghỉ thường gặp ở người lớn (60–100 lần/phút). Nếu không có triệu chứng, không cần đi khám riêng chỉ vì số đo này.'
+    : `Nếu đo lúc ngồi nghỉ, số này ${bpm < 60 ? 'thấp hơn' : 'cao hơn'} khoảng thường gặp ở người lớn (60–100 lần/phút). Hãy nghỉ 5–10 phút rồi đo lại; nếu vẫn như vậy nhiều lần, trao đổi với nhân viên y tế.`;
+  return `Nhịp mạch ước tính: ${bpm} lần/phút. ${clarity} ${meaning}`;
+}
+
 export function stopCameraPulse() {
   generation++;
   active?.stop();
   active = null;
 }
 
-export function mountCameraPulse({ post }) {
+export function mountCameraPulse({ post, onMeasured }) {
   stopCameraPulse();
   const card = document.createElement('section');
   card.className = 'panel health-card camera-pulse';
-  card.innerHTML = '<h3>📷 Đo nhịp mạch bằng camera · thử nghiệm</h3><p class="muted">Trên điện thoại có flash: đặt nhẹ đầu ngón tay che kín camera sau và đèn flash, giữ yên khoảng 20 giây. Dừng nếu ngón tay thấy nóng.</p><p class="health-attention">Chức năng này không đo SpO₂. Muốn biết oxy máu, hãy dùng máy đo kẹp ngón tay đã được kiểm chứng.</p><video playsinline muted autoplay hidden aria-label="Hình camera trong lúc đo"></video><p class="camera-pulse-status" role="status">Sẵn sàng. Camera chỉ bật khi bạn bấm bắt đầu.</p><div class="camera-pulse-actions"><button class="button primary" type="button" data-start>Bắt đầu đo</button><button class="button secondary" type="button" data-stop hidden>Dừng</button><button class="button secondary" type="button" data-explain hidden>Nhờ Hiếu AI giải thích</button></div><p class="camera-pulse-result" aria-live="polite"></p><p class="tiny">Khung hình được xử lý ngay trên thiết bị, không tải video lên máy chủ. Nhịp mạch, độ rõ tín hiệu và cách xưng hô được gửi cho SkyTruong khi bạn bấm “Giải thích”.</p>';
+  card.innerHTML = `<h3>📷 Đo nhịp mạch và SpO₂ thử nghiệm</h3>
+    <p class="muted">Trên điện thoại có flash: đặt nhẹ đầu ngón tay che kín camera sau và đèn flash, giữ yên khoảng 20 giây. Dừng nếu ngón tay thấy nóng.</p>
+    <p class="tiny">Đo khi đã ngồi nghỉ ít nhất 5 phút để so sánh nhịp mạch. SpO₂ hiển thị sau khi đo chỉ là ước lượng thử nghiệm từ RGB, chưa được kiểm chứng trên điện thoại này.</p>
+    <div class="pulse-options"><label>Điều kiện đo<select data-condition><option value="rest">Đã ngồi nghỉ ít nhất 5 phút</option><option value="activity">Sau khi vận động</option></select></label><label class="consent"><input type="checkbox" data-share><span>Chia sẻ lần đo này với chủ gia đình và admin</span></label></div>
+    <video playsinline muted autoplay hidden aria-label="Hình camera trong lúc đo"></video>
+    <p class="camera-pulse-status" role="status">Sẵn sàng. Camera chỉ bật khi bạn bấm bắt đầu.</p>
+    <div class="camera-pulse-actions"><button class="button primary" type="button" data-start>Bắt đầu đo</button><button class="button secondary" type="button" data-stop hidden>Dừng</button><button class="button secondary" type="button" data-explain hidden>Nhờ Hiếu AI giải thích</button></div>
+    <div class="camera-result-grid" data-results hidden>
+      <section class="camera-result-panel" aria-label="Kết quả nhịp mạch"><h4>Nhịp mạch</h4><div class="camera-result-value"><strong data-bpm>—</strong><span>lần/phút</span></div><p class="camera-pulse-result" aria-live="polite"></p></section>
+      <section class="camera-result-panel camera-result-spo2" aria-label="Ước lượng SpO₂ thử nghiệm"><h4>SpO₂ thử nghiệm</h4><div class="camera-result-value"><strong data-spo2-value>—</strong><span>%</span></div><p data-spo2-estimate role="status"></p><p class="tiny">Chưa kiểm định trên điện thoại này. Không dùng để đánh giá sức khỏe hoặc quyết định đi khám.</p></section>
+    </div>
+    <details class="spo2-research" data-research hidden><summary>Xem tín hiệu RGB của lần đo</summary><p data-rgb-status></p><p class="tiny">Biểu đồ cho thấy dao động ánh sáng của ba kênh màu. Mô hình thử nghiệm được huấn luyện từ dữ liệu công khai của Hoffman và cộng sự (2022), gồm 6 người.</p></details>
+    <p class="tiny">Nếu đau ngực, khó thở nặng, choáng nhiều hoặc ngất, hãy tìm cấp cứu bất kể số đo. Khung hình được xử lý trên thiết bị, không tải video lên máy chủ. Số đo được lưu vào sổ nhịp mạch; chỉ số đo và cách xưng hô được gửi cho SkyTruong khi bạn bấm “Giải thích”.</p>`;
   const video = card.querySelector('video'), status = card.querySelector('[role=status]'), result = card.querySelector('.camera-pulse-result');
+  const results = card.querySelector('[data-results]'), bpmValue = card.querySelector('[data-bpm]');
+  const spo2Value = card.querySelector('[data-spo2-value]'), spo2Status = card.querySelector('[data-spo2-estimate]');
   const startButton = card.querySelector('[data-start]'), stopButton = card.querySelector('[data-stop]'), explainButton = card.querySelector('[data-explain]');
+  const research = card.querySelector('[data-research]');
+  const rgbChart = document.createElement('div');
+  rgbChart.className = 'spo2-rgb-chart';
+  research.append(rgbChart);
   const canvas = document.createElement('canvas'); canvas.width = canvas.height = 32;
   const context = canvas.getContext('2d', { willReadFrequently: true });
   let measurement = null;
+  let rgbFeatures = null;
   function stop(message = 'Đã dừng đo.') {
     if (active?.card !== card) return;
     generation++;
@@ -89,7 +118,7 @@ export function mountCameraPulse({ post }) {
     if (active || !window.isSecureContext || !navigator.mediaDevices?.getUserMedia || !context) {
       status.textContent = 'Thiết bị hoặc trình duyệt chưa hỗ trợ đo bằng camera trên HTTPS.'; return;
     }
-    startButton.disabled = true; explainButton.hidden = true; measurement = null; result.textContent = '';
+    startButton.disabled = true; explainButton.hidden = true; measurement = null; rgbFeatures = null; result.textContent = ''; results.hidden = true; research.hidden = true;
     status.textContent = 'Đang xin quyền camera và bật flash…';
     const ticket = ++generation;
     let stream;
@@ -133,7 +162,36 @@ export function mountCameraPulse({ post }) {
         if (elapsed >= TARGET_SECONDS) {
           const signal = analyzePulse(session.samples);
           stop(signal ? 'Đã đo xong.' : 'Tín hiệu chưa đủ rõ. Giữ tay yên hơn và thử lại.');
-          if (signal) { measurement = signal; result.textContent = `Nhịp mạch tham khảo: ${signal.bpm} lần/phút. Tín hiệu ${signal.quality >= .45 ? 'khá rõ' : 'vừa đủ rõ'}. Đây không phải kết quả SpO₂.`; explainButton.hidden = false; }
+          if (signal) {
+            measurement = signal; bpmValue.textContent = signal.bpm;
+            result.textContent = pulseFeedback(signal).replace(/^Nhịp mạch ước tính: \d+ lần\/phút\. /, '');
+            results.hidden = false; explainButton.hidden = false;
+            rgbFeatures = extractRgbFeatures(session.samples);
+            rgbChart.replaceChildren();
+            if (rgbFeatures) rgbChart.append(rgbSignalChart(session.samples));
+            research.hidden = false;
+            research.querySelector('[data-rgb-status]').textContent = rgbFeatures
+              ? `Đã trích xuất RGB: dao động đỏ ${Math.round(rgbFeatures.redAcDc * 10000) / 100}%, xanh lá ${Math.round(rgbFeatures.greenAcDc * 10000) / 100}%, xanh dương ${Math.round(rgbFeatures.blueAcDc * 10000) / 100}%. Đây không phải SpO₂.`
+              : 'Tín hiệu màu chưa đủ chất lượng để tạo mẫu hiệu chuẩn. Có thể thử đo lại.';
+            spo2Value.textContent = rgbFeatures ? '…' : '—';
+            spo2Status.textContent = rgbFeatures ? 'Đang tính từ cùng lần đo…' : 'Tín hiệu RGB chưa đủ rõ để ước lượng.';
+            if (rgbFeatures) void fetch('/spo2-research-model.json', {cache: 'no-cache'})
+              .then(response => { if (!response.ok) throw Error(); return response.json(); })
+              .then(model => {
+                if (!card.isConnected || measurement !== signal) return;
+                const value = estimateRgbSpO2(rgbFeatures, model);
+                spo2Value.textContent = value?.percent ?? '—';
+                spo2Status.textContent = value
+                  ? `Sai số trung bình trên dữ liệu nghiên cứu: ${value.heldOutMae} điểm %. Chỉ là ước lượng thử nghiệm.`
+                  : 'Tín hiệu nằm ngoài miền dữ liệu nghiên cứu. Hãy đo lại nếu muốn thử.';
+              }).catch(() => { if (card.isConnected && measurement === signal) { spo2Value.textContent = '—'; spo2Status.textContent = 'Chưa tải được mô hình thử nghiệm.'; } });
+            const condition = card.querySelector('[data-condition]').value;
+            const shared = card.querySelector('[data-share]').checked;
+            void post('/health/pulse-readings', {...signal, condition, shared}).then(() => {
+              if (measurement === signal) status.textContent = 'Đã lưu vào Sổ nhịp mạch.';
+              onMeasured?.();
+            }).catch(error => { if (measurement === signal) status.textContent = `Đo xong nhưng chưa lưu được: ${error.message}`; });
+          }
         } else if (Math.round(elapsed * 2) % 2 === 0) status.textContent = `Đang đọc tín hiệu mạch… ${Math.floor(elapsed)}/${TARGET_SECONDS} giây`;
       };
       session.frame = requestAnimationFrame(frame);

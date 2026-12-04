@@ -75,6 +75,7 @@ class Realtime:
     def __init__(self, family, care):
         self.family, self.care = family, care
         self.tickets, self.active = {}, {}
+        self.voice_lock = asyncio.Lock()
         # Dependency can be replaced by Python tests, never by a browser or URL parameter.
         self.connect = connect
 
@@ -124,6 +125,8 @@ class Realtime:
             await client.accept()
             upstream = None
             tasks = []
+            waiting = disconnected = None
+            voice_acquired = False
             send_lock = asyncio.Lock()
 
             async def send(event):
@@ -134,6 +137,23 @@ class Realtime:
                 await send({'type': 'error', 'error': {'code': code, 'message': message}})
 
             try:
+                waiting = asyncio.create_task(self.voice_lock.acquire())
+                disconnected = asyncio.create_task(client.receive_text())
+                while True:
+                    done, _ = await asyncio.wait((waiting, disconnected), timeout=20,
+                                                 return_when=asyncio.FIRST_COMPLETED)
+                    if done:
+                        break
+                    await send({'type': 'skytruong.queue.keepalive'})
+                if waiting in done:
+                    voice_acquired = waiting.result()
+                if disconnected in done:
+                    return
+                disconnected.cancel()
+                await asyncio.gather(disconnected, return_exceptions=True)
+                disconnected = None
+                if not self.valid(client, ticket):
+                    return
                 key = os.getenv('SKYTRUONG_VOICE_API_KEY') or os.getenv('SKYTRUONG_API_KEY')
                 upstream = await self.connect(ENDPOINT, additional_headers={'Authorization': 'Bearer ' + (key or '')}, compression=None, open_timeout=12, max_size=4 * 1024 * 1024, max_queue=16, write_limit=256000)
                 event = await wait_for_event(upstream, 'session.created')
@@ -205,12 +225,20 @@ class Realtime:
                 except Exception:
                     pass
             finally:
+                if waiting and not waiting.done():
+                    waiting.cancel()
+                    await asyncio.gather(waiting, return_exceptions=True)
+                if disconnected:
+                    disconnected.cancel()
+                    await asyncio.gather(disconnected, return_exceptions=True)
                 for task in tasks:
                     task.cancel()
                 if tasks:
                     await asyncio.gather(*tasks, return_exceptions=True)
                 if upstream:
                     await upstream.close()
+                if voice_acquired:
+                    self.voice_lock.release()
                 self.active.pop(ticket['member_id'], None)
                 try:
                     await client.close(code=1000)

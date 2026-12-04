@@ -71,7 +71,8 @@ class Family:
                                relationship=?,address=? WHERE id=?''',
                             (family_id, name, unicodedata.normalize('NFKC', name).lower(),
                              role, relationship, address, member_id))
-                for table in ('threads', 'health_entries', 'audio_observations'):
+                for table in ('threads', 'health_entries', 'audio_observations',
+                              'pulse_readings', 'pulse_alerts', 'spo2_research_samples'):
                     self.db.run(f'UPDATE {table} SET family_id=? WHERE member_id=?',
                                 (family_id, member_id))
 
