@@ -9,7 +9,7 @@ for (const [width, height] of [[390, 844], [1440, 900]]) {
   await page.goto('http://127.0.0.1:3218/');
   await page.evaluate(async () => {
     const { mountCameraPulse } = await import('/camera-pulse.js');
-    const { rgbSignalChart, estimateRgbSpO2 } = await import('/spo2-research.js');
+    const { rgbSignalChart, estimateRgbSpO2, spo2Feedback } = await import('/spo2-research.js');
     const model = await fetch('/spo2-research-model.json').then(response => response.json());
     document.body.innerHTML = '<main style="max-width:900px;margin:24px auto;padding:12px"></main>';
     const card = mountCameraPulse({ post: async () => ({}) });
@@ -20,7 +20,8 @@ for (const [width, height] of [[390, 844], [1440, 900]]) {
     card.querySelector('[data-bpm]').textContent = '78';
     card.querySelector('.camera-pulse-result').textContent = 'Tín hiệu khá rõ. Nếu đo lúc ngồi nghỉ, số này nằm trong khoảng nhịp nghỉ thường gặp ở người lớn.';
     card.querySelector('[data-spo2-value]').textContent = String(estimate.percent);
-    card.querySelector('[data-spo2-estimate]').textContent = `Sai số trung bình trên dữ liệu nghiên cứu: ${estimate.heldOutMae} điểm %. Chỉ là ước lượng thử nghiệm.`;
+    card.querySelector('[data-spo2-estimate]').textContent = spo2Feedback(estimate.percent);
+    card.querySelector('[data-spo2-uncertainty]').textContent = `Sai số nghiên cứu trung bình ${estimate.heldOutMae} điểm %; có thể khác theo điện thoại.`;
     const research = card.querySelector('[data-research]');
     research.hidden = false;
     research.querySelector('[data-rgb-status]').textContent = 'Đã trích xuất RGB: dao động đỏ 1,82%, xanh lá 2,41%, xanh dương 0,11%.';

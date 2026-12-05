@@ -127,6 +127,11 @@ class Database:
             self.run('ALTER TABLE audio_observations ADD COLUMN sample_seconds INTEGER NOT NULL DEFAULT 0')
         if 'detail' not in columns:
             self.run("ALTER TABLE audio_observations ADD COLUMN detail TEXT NOT NULL DEFAULT '{}'")
+        columns = {row['name'] for row in self.all('PRAGMA table_info(pulse_readings)')}
+        if 'spo2_percent' not in columns:
+            self.run('ALTER TABLE pulse_readings ADD COLUMN spo2_percent INTEGER')
+        if 'spo2_mae' not in columns:
+            self.run('ALTER TABLE pulse_readings ADD COLUMN spo2_mae REAL')
 
 
 class Limiter:

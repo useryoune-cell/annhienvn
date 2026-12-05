@@ -24,7 +24,7 @@ export function extractRgbFeatures(samples) {
   for (const channel of CHANNELS) {
     const signal = values[channel];
     dc[channel] = signal.reduce((sum, value) => sum + value, 0) / n;
-    if (dc[channel] < 8 || dc[channel] > 245) return null;
+    if (channel !== 'b' && (dc[channel] < 8 || dc[channel] > 245)) return null;
     wave[channel] = signal.map((value, index) => {
       const from = Math.max(0, index - 12), to = Math.min(n, index + 13);
       let baseline = 0;
@@ -32,9 +32,9 @@ export function extractRgbFeatures(samples) {
       return value - baseline / (to - from);
     });
     ac[channel] = Math.sqrt(wave[channel].reduce((sum, value) => sum + value * value, 0) / n);
-    if ((channel !== 'b' && ac[channel] < .06) || ac[channel] > 30) return null;
+    if (channel !== 'b' && (ac[channel] < .06 || ac[channel] > 30)) return null;
   }
-  const normalized = Object.fromEntries(CHANNELS.map(channel => [channel, ac[channel] / dc[channel]]));
+  const normalized = Object.fromEntries(CHANNELS.map(channel => [channel, dc[channel] > 0 ? Math.min(100, ac[channel] / dc[channel]) : 0]));
   const correlation = wave.r.reduce((sum, value, index) => sum + value * wave.g[index], 0) / (n * ac.r * ac.g);
   if (Math.abs(correlation) < .35) return null;
   const features = {
@@ -87,10 +87,13 @@ export function rgbSignalChart(samples) {
 }
 
 export function estimateRgbSpO2(features, model) {
-  const names = ['redAcDc', 'greenAcDc', 'blueAcDc', 'redGreenRatio', 'redGreenCorrelation'];
+  const names = ['redAcDc', 'greenAcDc', 'redGreenRatio', 'redGreenCorrelation'];
   if (model?.status !== 'experimental_phone_only' || !Array.isArray(model.features)
       || names.some((name, index) => model.features[index] !== name)
-      || !Array.isArray(model.weights) || model.weights.length !== names.length + 1) return null;
+      || model.features.length !== names.length
+      || ![model.weights,model.min,model.max,model.center,model.scale].every(array=>Array.isArray(array))
+      || model.weights.length !== names.length + 1
+      || [model.min,model.max,model.center,model.scale].some(array=>array.length!==names.length)) return null;
   const values = names.map(name => features?.[name]);
   if (values.some((value, index) => !Number.isFinite(value)
       || value < model.min[index] || value > model.max[index])) return null;
@@ -98,4 +101,10 @@ export function estimateRgbSpO2(features, model) {
     sum + model.weights[index + 1] * (value - model.center[index]) / model.scale[index], 0);
   if (!Number.isFinite(estimate) || estimate < 70 || estimate > 100) return null;
   return {percent: Math.round(estimate), heldOutMae: Math.round(model.validation.mae * 10) / 10};
+}
+
+export function spo2Feedback(percent) {
+  const meaning = 'SpO₂ là tỷ lệ hemoglobin mang oxy trong máu.';
+  if (percent >= 95) return `${meaning} ${percent}% trong khoảng thường gặp khi nghỉ (95–100%). Theo dõi cùng nhịp mạch.`;
+  return `${meaning} ${percent}% thấp hơn khoảng thường gặp khi nghỉ (95–100%). Nghỉ rồi đo lại; nếu vẫn thấp hoặc khó thở, trao đổi với nhân viên y tế.`;
 }

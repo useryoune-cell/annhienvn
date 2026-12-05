@@ -11,6 +11,9 @@ from pathlib import Path
 
 from backend.spo2_calibration import fit, predict
 
+PUBLIC_FEATURES = ('redAcDc', 'greenAcDc', 'redGreenRatio', 'redGreenCorrelation')
+PUBLIC_RIDGE = 200
+
 
 def windows(path):
     import h5py
@@ -35,7 +38,7 @@ def windows(path):
                 signal = np.stack([np.interp(target_time, source_time, clip[:, channel])
                                    for channel in range(3)], axis=1)
                 dc = signal.mean(axis=0)
-                if np.any((dc < 8) | (dc > 245)):
+                if np.any((dc[:2] < 8) | (dc[:2] > 245)):
                     continue
                 wave = []
                 for channel in range(3):
@@ -43,12 +46,12 @@ def windows(path):
                     wave.append(signal[:, channel] - (cumulative[stop] - cumulative[start]) / (stop - start))
                 wave = np.stack(wave, axis=1)
                 ac = np.sqrt(np.mean(wave * wave, axis=0))
-                if np.any(ac[:2] < .06) or np.any(ac > 30):
+                if np.any((ac[:2] < .06) | (ac[:2] > 30)):
                     continue
                 correlation = abs(float(np.corrcoef(wave[:, 0], wave[:, 1])[0, 1]))
                 if not math.isfinite(correlation) or correlation < .35:
                     continue
-                normalized = ac / dc
+                normalized = np.divide(ac, dc, out=np.zeros_like(ac), where=dc > 0)
                 features = {'redAcDc': float(normalized[0]), 'greenAcDc': float(normalized[1]),
                             'blueAcDc': float(normalized[2]),
                             'redGreenRatio': float(normalized[0] / normalized[1]),
@@ -72,12 +75,12 @@ def train(path):
     for subject in sorted({row['member_id'] for row in rows}):
         training = [row for row in rows if row['member_id'] != subject]
         testing = [row for row in rows if row['member_id'] == subject]
-        trial = fit(training, ridge=50)
+        trial = fit(training, ridge=PUBLIC_RIDGE, features=PUBLIC_FEATURES)
         observed = [predict(trial, row['features'], allow_extrapolation=True) - row['reference_spo2']
                     for row in testing]
         errors.extend(observed)
         per_subject[subject] = round(sum(abs(value) for value in observed) / len(observed), 3)
-    model = fit(rows, ridge=50)
+    model = fit(rows, ridge=PUBLIC_RIDGE, features=PUBLIC_FEATURES)
     model.update(status='experimental_phone_only',
                  source='Hoffman et al., npj Digital Medicine 2022; DOI:10.1038/s41746-022-00665-y',
                  dataset='https://github.com/ubicomplab/oximetry-phone-cam-data',
@@ -88,6 +91,8 @@ def train(path):
                              'rmse': round(math.sqrt(sum(value * value for value in errors) / len(errors)), 3),
                              'bias': round(sum(errors) / len(errors), 3),
                              'perParticipantMae': per_subject},
+                 method='Ridge regression on red and green pulse features; blue is extracted for the signal chart but omitted from prediction because its flash response varies strongly by phone.',
+                 ridge=PUBLIC_RIDGE,
                  warning='Study phone and camera settings differ from this web app; no cross-device validation.')
     return model
 

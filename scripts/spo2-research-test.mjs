@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { extractRgbFeatures, estimateRgbSpO2 } from '../public/spo2-research.js';
+import { extractRgbFeatures, estimateRgbSpO2, spo2Feedback } from '../public/spo2-research.js';
 
 const samples = [];
 for (let t = 0; t <= 20000; t += 50) {
@@ -12,12 +12,21 @@ assert.ok(features);
 assert.ok(features.redAcDc > 0 && features.greenAcDc > 0);
 assert.ok(features.redGreenRatio > 0 && features.redGreenCorrelation > .9);
 assert.equal(features.blueAcDc, 0);
+assert.ok(extractRgbFeatures(samples.map(sample=>({...sample,b:0}))));
 assert.equal(extractRgbFeatures(samples.slice(0, 100)), null);
 assert.equal(extractRgbFeatures(samples.map(({t}) => ({t, r: 170, g: 80, b: 20}))), null);
 const model = JSON.parse(readFileSync(new URL('../public/spo2-research-model.json', import.meta.url)));
+assert.deepEqual(model.features,['redAcDc','greenAcDc','redGreenRatio','redGreenCorrelation']);
 const center = Object.fromEntries(model.features.map((name, index) => [name, model.center[index]]));
 assert.equal(estimateRgbSpO2(center, model).percent, 88);
 assert.equal(estimateRgbSpO2({...center, redAcDc: 1}, model), null);
-assert.equal(estimateRgbSpO2({...center, blueAcDc: 0}, model), null);
-assert.ok(model.validation.mae > 6 && model.participants === 6);
-console.log('PASS RGB feature extraction and quality rejection');
+assert.equal(estimateRgbSpO2({...center, blueAcDc: 0}, model).percent,88);
+const captured={redAcDc:.0102,greenAcDc:.0303,blueAcDc:.0381,redGreenRatio:.0102/.0303,redGreenCorrelation:.75};
+for(const correlation of [.36,.5,.75,.99]){
+ const percent=estimateRgbSpO2({...captured,redGreenCorrelation:correlation},model)?.percent;
+ assert.ok(percent>=80&&percent<=95,`captured signal at correlation ${correlation}: ${percent}`);
+}
+assert.ok(model.validation.mae > 6 && model.validation.mae < 7 && model.participants === 6);
+assert.match(spo2Feedback(97),/hemoglobin.*khoảng thường gặp.*Theo dõi cùng nhịp mạch/);
+assert.match(spo2Feedback(89),/hemoglobin.*thấp hơn.*đo lại.*khó thở/);
+console.log('PASS RGB extraction, red-green research model and captured-signal prediction');

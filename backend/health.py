@@ -98,14 +98,20 @@ def install(app, db, care, limiter):
         data, member = request.state.payload, request.state.member
         bpm, quality, seconds = data.get('bpm'), data.get('quality'), data.get('seconds')
         condition, shared = data.get('condition'), data.get('shared', False)
+        spo2_percent, spo2_mae = data.get('spo2Percent'), data.get('spo2Mae')
         if (type(bpm) is not int or not 40 <= bpm <= 190 or type(quality) not in (int, float)
                 or not math.isfinite(quality) or not 0 <= quality <= 1 or type(seconds) not in (int, float)
-                or not 15 <= seconds <= 30 or condition not in ('rest', 'activity') or type(shared) is not bool):
+                or not 15 <= seconds <= 30 or condition not in ('rest', 'activity') or type(shared) is not bool
+                or (spo2_percent is not None and (type(spo2_percent) is not int or not 70 <= spo2_percent <= 100))
+                or (spo2_percent is None) != (spo2_mae is None)
+                or (spo2_mae is not None and (type(spo2_mae) not in (int, float) or not math.isfinite(spo2_mae) or not 0 < spo2_mae <= 20))):
             fail(400, 'Kết quả đo mạch chưa hợp lệ.')
         row = dict(id=uid(), family_id=member['family_id'], member_id=member['id'], bpm=bpm,
-                   quality=quality, seconds=round(seconds), condition=condition, shared=int(shared), created=now())
+                   quality=quality, seconds=round(seconds), condition=condition, shared=int(shared), created=now(),
+                   spo2_percent=spo2_percent, spo2_mae=spo2_mae)
         with db.transaction():
-            db.run('INSERT INTO pulse_readings VALUES (?,?,?,?,?,?,?,?,?)', tuple(row.values()))
+            db.run('''INSERT INTO pulse_readings(id,family_id,member_id,bpm,quality,seconds,condition,shared,created,spo2_percent,spo2_mae)
+                      VALUES (?,?,?,?,?,?,?,?,?,?,?)''', tuple(row.values()))
             if shared and condition == 'rest' and quality >= .30:
                 recent = db.all("SELECT * FROM pulse_readings WHERE family_id=? AND member_id=? AND shared=1 AND condition='rest' AND quality>=0.30 ORDER BY created DESC,id DESC LIMIT 3",
                                 (member['family_id'], member['id']))
@@ -125,6 +131,19 @@ def install(app, db, care, limiter):
         rows = db.all('SELECT * FROM pulse_readings WHERE family_id=? AND member_id=? ORDER BY created DESC,id DESC LIMIT 100',
                       (member['family_id'], member['id']))
         return {'readings': rows, 'trend': pulse_trend(rows)}
+
+    @app.get('/api/health/pulse-readings/shared/{reading_id}')
+    async def shared_pulse_reading(reading_id: str, request: Request):
+        member = request.state.member
+        if not caregiver(member):
+            fail(403, 'Chỉ chủ gia đình và admin được xem lần đo đã chia sẻ.')
+        row = db.one('''SELECT p.*,m.name AS member_name FROM pulse_readings p
+                        JOIN members m ON m.id=p.member_id WHERE p.id=? AND p.family_id=?
+                        AND (p.shared=1 OR p.member_id=?) AND m.status='active' ''',
+                     (reading_id, member['family_id'], member['id']))
+        if not row:
+            fail(404, 'Không tìm thấy lần đo được chia sẻ.')
+        return row
 
     @app.delete('/api/health/pulse-readings/{reading_id}')
     async def delete_pulse_reading(reading_id: str, request: Request):
@@ -206,15 +225,15 @@ def install(app, db, care, limiter):
         family_id, member_id = member['family_id'], member['id']
 
         async def events():
-            latest = db.one("SELECT created,id FROM (SELECT created,id FROM audio_observations WHERE family_id=? UNION ALL SELECT created,id FROM pulse_alerts WHERE family_id=?) ORDER BY created DESC,id DESC LIMIT 1", (family_id, family_id))
+            latest = db.one("SELECT created,id FROM (SELECT created,id FROM audio_observations WHERE family_id=? UNION ALL SELECT created,id FROM pulse_alerts WHERE family_id=? UNION ALL SELECT created,id FROM pulse_readings WHERE family_id=? AND shared=1) ORDER BY created DESC,id DESC LIMIT 1", (family_id, family_id, family_id))
             cursor = (latest['created'], latest['id']) if latest else ('', '')
             yield ': connected\n\n'
             while not await request.is_disconnected():
                 current = db.one("SELECT role,status,family_id FROM members WHERE id=?", (member_id,))
                 if not current or current['status'] != 'active' or current['family_id'] != family_id or current['role'] not in ('owner', 'admin'):
                     return
-                rows = db.all("SELECT created,id,kind FROM (SELECT created,id,'observation' AS kind FROM audio_observations WHERE family_id=? UNION ALL SELECT created,id,'pulse-alert' AS kind FROM pulse_alerts WHERE family_id=?) WHERE created>? OR (created=? AND id>?) ORDER BY created,id LIMIT 20",
-                              (family_id, family_id, cursor[0], cursor[0], cursor[1]))
+                rows = db.all("SELECT created,id,kind FROM (SELECT created,id,'observation' AS kind FROM audio_observations WHERE family_id=? UNION ALL SELECT created,id,'pulse-alert' AS kind FROM pulse_alerts WHERE family_id=? UNION ALL SELECT created,id,'pulse-reading' AS kind FROM pulse_readings WHERE family_id=? AND shared=1) WHERE created>? OR (created=? AND id>?) ORDER BY created,id LIMIT 20",
+                              (family_id, family_id, family_id, cursor[0], cursor[0], cursor[1]))
                 for row in rows:
                     cursor = (row['created'], row['id'])
                     yield 'event: ' + row['kind'] + '\ndata: ' + json.dumps({'id': row['id']}) + '\n\n'

@@ -1,4 +1,4 @@
-import { extractRgbFeatures, rgbSignalChart, estimateRgbSpO2 } from './spo2-research.js';
+import { extractRgbFeatures, rgbSignalChart, estimateRgbSpO2, spo2Feedback } from './spo2-research.js';
 
 const TARGET_SECONDS = 20;
 let active = null;
@@ -79,20 +79,21 @@ export function mountCameraPulse({ post, onMeasured }) {
   card.className = 'panel health-card camera-pulse';
   card.innerHTML = `<h3>📷 Đo nhịp mạch và SpO₂ thử nghiệm</h3>
     <p class="muted">Trên điện thoại có flash: đặt nhẹ đầu ngón tay che kín camera sau và đèn flash, giữ yên khoảng 20 giây. Dừng nếu ngón tay thấy nóng.</p>
-    <p class="tiny">Đo khi đã ngồi nghỉ ít nhất 5 phút để so sánh nhịp mạch. SpO₂ hiển thị sau khi đo chỉ là ước lượng thử nghiệm từ RGB, chưa được kiểm chứng trên điện thoại này.</p>
+    <p class="tiny">Đo khi đã ngồi nghỉ ít nhất 5 phút để so sánh nhịp mạch. Cùng một lần đo sẽ trả nhịp mạch và SpO₂ ước lượng từ tín hiệu màu.</p>
     <div class="pulse-options"><label>Điều kiện đo<select data-condition><option value="rest">Đã ngồi nghỉ ít nhất 5 phút</option><option value="activity">Sau khi vận động</option></select></label><label class="consent"><input type="checkbox" data-share><span>Chia sẻ lần đo này với chủ gia đình và admin</span></label></div>
     <video playsinline muted autoplay hidden aria-label="Hình camera trong lúc đo"></video>
     <p class="camera-pulse-status" role="status">Sẵn sàng. Camera chỉ bật khi bạn bấm bắt đầu.</p>
     <div class="camera-pulse-actions"><button class="button primary" type="button" data-start>Bắt đầu đo</button><button class="button secondary" type="button" data-stop hidden>Dừng</button><button class="button secondary" type="button" data-explain hidden>Nhờ Hiếu AI giải thích</button></div>
     <div class="camera-result-grid" data-results hidden>
       <section class="camera-result-panel" aria-label="Kết quả nhịp mạch"><h4>Nhịp mạch</h4><div class="camera-result-value"><strong data-bpm>—</strong><span>lần/phút</span></div><p class="camera-pulse-result" aria-live="polite"></p></section>
-      <section class="camera-result-panel camera-result-spo2" aria-label="Ước lượng SpO₂ thử nghiệm"><h4>SpO₂ thử nghiệm</h4><div class="camera-result-value"><strong data-spo2-value>—</strong><span>%</span></div><p data-spo2-estimate role="status"></p><p class="tiny">Chưa kiểm định trên điện thoại này. Không dùng để đánh giá sức khỏe hoặc quyết định đi khám.</p></section>
+      <section class="camera-result-panel camera-result-spo2" aria-label="Ước lượng SpO₂ thử nghiệm"><h4>SpO₂ ước lượng</h4><div class="camera-result-value"><strong data-spo2-value>—</strong><span>%</span></div><p data-spo2-estimate role="status"></p><p class="tiny" data-spo2-uncertainty></p></section>
     </div>
     <details class="spo2-research" data-research hidden><summary>Xem tín hiệu RGB của lần đo</summary><p data-rgb-status></p><p class="tiny">Biểu đồ cho thấy dao động ánh sáng của ba kênh màu. Mô hình thử nghiệm được huấn luyện từ dữ liệu công khai của Hoffman và cộng sự (2022), gồm 6 người.</p></details>
     <p class="tiny">Nếu đau ngực, khó thở nặng, choáng nhiều hoặc ngất, hãy tìm cấp cứu bất kể số đo. Khung hình được xử lý trên thiết bị, không tải video lên máy chủ. Số đo được lưu vào sổ nhịp mạch; chỉ số đo và cách xưng hô được gửi cho SkyTruong khi bạn bấm “Giải thích”.</p>`;
   const video = card.querySelector('video'), status = card.querySelector('[role=status]'), result = card.querySelector('.camera-pulse-result');
   const results = card.querySelector('[data-results]'), bpmValue = card.querySelector('[data-bpm]');
   const spo2Value = card.querySelector('[data-spo2-value]'), spo2Status = card.querySelector('[data-spo2-estimate]');
+  const spo2Uncertainty = card.querySelector('[data-spo2-uncertainty]');
   const startButton = card.querySelector('[data-start]'), stopButton = card.querySelector('[data-stop]'), explainButton = card.querySelector('[data-explain]');
   const research = card.querySelector('[data-research]');
   const rgbChart = document.createElement('div');
@@ -118,7 +119,7 @@ export function mountCameraPulse({ post, onMeasured }) {
     if (active || !window.isSecureContext || !navigator.mediaDevices?.getUserMedia || !context) {
       status.textContent = 'Thiết bị hoặc trình duyệt chưa hỗ trợ đo bằng camera trên HTTPS.'; return;
     }
-    startButton.disabled = true; explainButton.hidden = true; measurement = null; rgbFeatures = null; result.textContent = ''; results.hidden = true; research.hidden = true;
+    startButton.disabled = true; explainButton.hidden = true; measurement = null; rgbFeatures = null; result.textContent = ''; spo2Status.textContent = ''; spo2Uncertainty.textContent = ''; results.hidden = true; research.hidden = true;
     status.textContent = 'Đang xin quyền camera và bật flash…';
     const ticket = ++generation;
     let stream;
@@ -171,23 +172,27 @@ export function mountCameraPulse({ post, onMeasured }) {
             if (rgbFeatures) rgbChart.append(rgbSignalChart(session.samples));
             research.hidden = false;
             research.querySelector('[data-rgb-status]').textContent = rgbFeatures
-              ? `Đã trích xuất RGB: dao động đỏ ${Math.round(rgbFeatures.redAcDc * 10000) / 100}%, xanh lá ${Math.round(rgbFeatures.greenAcDc * 10000) / 100}%, xanh dương ${Math.round(rgbFeatures.blueAcDc * 10000) / 100}%. Đây không phải SpO₂.`
+              ? `Đã trích xuất RGB: dao động đỏ ${Math.round(rgbFeatures.redAcDc * 10000) / 100}%, xanh lá ${Math.round(rgbFeatures.greenAcDc * 10000) / 100}%, xanh dương ${Math.round(rgbFeatures.blueAcDc * 10000) / 100}%. Mô hình dùng tín hiệu đỏ và xanh lá để ước lượng.`
               : 'Tín hiệu màu chưa đủ chất lượng để tạo mẫu hiệu chuẩn. Có thể thử đo lại.';
             spo2Value.textContent = rgbFeatures ? '…' : '—';
             spo2Status.textContent = rgbFeatures ? 'Đang tính từ cùng lần đo…' : 'Tín hiệu RGB chưa đủ rõ để ước lượng.';
-            if (rgbFeatures) void fetch('/spo2-research-model.json', {cache: 'no-cache'})
+            const spo2Promise = rgbFeatures ? fetch('/spo2-research-model.json', {cache: 'no-cache'})
               .then(response => { if (!response.ok) throw Error(); return response.json(); })
               .then(model => {
-                if (!card.isConnected || measurement !== signal) return;
                 const value = estimateRgbSpO2(rgbFeatures, model);
-                spo2Value.textContent = value?.percent ?? '—';
-                spo2Status.textContent = value
-                  ? `Sai số trung bình trên dữ liệu nghiên cứu: ${value.heldOutMae} điểm %. Chỉ là ước lượng thử nghiệm.`
-                  : 'Tín hiệu nằm ngoài miền dữ liệu nghiên cứu. Hãy đo lại nếu muốn thử.';
-              }).catch(() => { if (card.isConnected && measurement === signal) { spo2Value.textContent = '—'; spo2Status.textContent = 'Chưa tải được mô hình thử nghiệm.'; } });
+                if (card.isConnected && measurement === signal) {
+                  spo2Value.textContent = value?.percent ?? '—';
+                  spo2Status.textContent = value
+                    ? spo2Feedback(value.percent)
+                    : 'Tín hiệu màu chưa phù hợp để tính SpO₂. Hãy đo lại, giữ ngón tay yên và che kín camera.';
+                  spo2Uncertainty.textContent = value ? `Sai số nghiên cứu trung bình ${value.heldOutMae} điểm %; có thể khác theo điện thoại.` : '';
+                }
+                return value;
+              }).catch(() => { if (card.isConnected && measurement === signal) { spo2Value.textContent = '—'; spo2Status.textContent = 'Chưa tải được mô hình thử nghiệm.'; spo2Uncertainty.textContent = ''; } return null; }) : Promise.resolve(null);
             const condition = card.querySelector('[data-condition]').value;
             const shared = card.querySelector('[data-share]').checked;
-            void post('/health/pulse-readings', {...signal, condition, shared}).then(() => {
+            void spo2Promise.then(value => post('/health/pulse-readings', {...signal, condition, shared,
+              spo2Percent:value?.percent ?? null, spo2Mae:value?.heldOutMae ?? null})).then(() => {
               if (measurement === signal) status.textContent = 'Đã lưu vào Sổ nhịp mạch.';
               onMeasured?.();
             }).catch(error => { if (measurement === signal) status.textContent = `Đo xong nhưng chưa lưu được: ${error.message}`; });

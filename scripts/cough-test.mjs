@@ -15,11 +15,10 @@ await page.routeWebSocket(/\/api\/voice\/realtime\?token=/,socket=>{setTimeout((
 try{
  await testFamily(context,base);
  await page.goto(base+'/#companion');await page.locator('#app-shell').waitFor({state:'visible'});await page.locator('#tool-tab-details').click();
- await page.locator('#cough-start').click();await page.locator('#toast').filter({hasText:'đồng ý'}).waitFor();assert.equal(threads.length,0);
- await page.locator('#record-consent').check();await page.locator('#cough-start').click();await page.locator('#voice-active-controls').waitFor({state:'visible'});
+ await page.locator('#cough-start').click();await page.locator('#voice-active-controls').waitFor({state:'visible'});
  await page.waitForTimeout(750);const queued=page.waitForResponse(response=>response.url().endsWith('/api/health/audio-assessment')&&response.request().method()==='POST');await page.locator('#cough-analyze').click();await queued;
  await page.waitForFunction(()=>document.querySelector('#voice-status').textContent==='Phiên đã kết thúc');
  assert.equal(assessments.length,1);assert.equal(assessments[0].consent,true);assert.ok(Buffer.from(assessments[0].audio,'base64').length>=24000);
  const detail=await context.request.get(base+'/api/threads/'+threads[0]).then(response=>response.json());assert.equal(detail.files.length,0);
- assert.deepEqual(errors,[]);console.log('PASS: cough recording requires consent, sends temporary PCM for assessment, and stores no audio. Assessment provider mocked.');
+ assert.deepEqual(errors,[]);console.log('PASS: cough recording starts without a repeated checkbox, sends temporary PCM for assessment, and stores no audio. Assessment provider mocked.');
 }finally{for(const id of new Set(threads))await context.request.delete(base+'/api/threads/'+id).catch(()=>{});await browser.close();}

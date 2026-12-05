@@ -2,43 +2,37 @@
   "features": [
     "redAcDc",
     "greenAcDc",
-    "blueAcDc",
     "redGreenRatio",
     "redGreenCorrelation"
   ],
   "center": [
     0.013325149605343124,
     0.02110973165058795,
-    0.014531375665031121,
     0.6380322041969797,
     0.9514558498445199
   ],
   "scale": [
     0.006578160303978676,
     0.009903594278021349,
-    0.006882476996357478,
     0.1542260342063868,
     0.1362557895477847
   ],
   "weights": [
     87.91074530128074,
-    -0.2974272528845112,
-    4.599558775398358,
-    -7.49183097947785,
-    -1.0232904490348362,
-    2.063668591024543
+    -2.8951247026029963,
+    -0.041723648416622794,
+    -1.323632411419375,
+    1.8208899685052584
   ],
   "min": [
     0.0014581957214462827,
     0.001674661082881957,
-    0.0016517533738210544,
     0.2378165191990504,
     0.3512025064487989
   ],
   "max": [
     0.04268881269008975,
     0.05841637039335977,
-    0.04597514073185709,
     1.787260279031293,
     0.9998385878202838
   ],
@@ -51,17 +45,19 @@
   "samples": 2657,
   "validation": {
     "method": "leave-one-participant-out",
-    "mae": 6.449,
-    "rmse": 7.994,
-    "bias": 0.055,
+    "mae": 6.536,
+    "rmse": 8.019,
+    "bias": 0.011,
     "perParticipantMae": {
-      "0": 7.342,
-      "1": 5.46,
-      "2": 6.475,
-      "3": 7.496,
-      "4": 6.447,
-      "5": 5.888
+      "0": 7.482,
+      "1": 5.56,
+      "2": 6.68,
+      "3": 7.553,
+      "4": 6.526,
+      "5": 5.808
     }
   },
+  "method": "Ridge regression on red and green pulse features; blue is extracted for the signal chart but omitted from prediction because its flash response varies strongly by phone.",
+  "ridge": 200,
   "warning": "Study phone and camera settings differ from this web app; no cross-device validation."
 }

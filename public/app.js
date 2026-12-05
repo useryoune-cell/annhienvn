@@ -306,7 +306,6 @@ async function refreshFamily(){
  }
  $('#family-title').textContent=data.family.name;$('#family-breadcrumb').textContent=data.family.name;
  $('#family-role-label').textContent=`Bạn là ${data.member.name} · ${roleName(data.member.role)}`;
- $('#voice-speaker').textContent=`Đang trò chuyện với ${data.member.name}. Hiếu AI sẽ gọi là “${data.member.address||'bạn'}”. Nếu người khác cầm máy, hãy vào đúng hồ sơ của họ trước khi bật mic.`;
  $('#family-shortcut').textContent=data.member.name.split(/\s+/).slice(-2).map(n=>n[0]).join('').toUpperCase();
  $('#my-family-profile').replaceChildren(element('h3','',data.member.name),element('p','muted',[data.member.relationship,roleName(data.member.role)].filter(Boolean).join(' · ')),element('p','tiny',data.member.hasAccount?'Bạn đăng nhập lại bằng email và mật khẩu.':'Đây là hồ sơ ẩn danh được ghi nhớ trên thiết bị. Đổi máy hoặc đăng xuất sẽ cần vào lại bằng mã và tạo hồ sơ mới.'));
  $('#profile-relationship').value=data.member.relationship||'';$('#profile-address').value=data.member.address||'bạn';
@@ -448,7 +447,6 @@ async function startVoice(cough = false) {
  if(isReadOnly()){toast('Hãy bắt đầu cuộc trò chuyện của riêng bạn trước khi bật mic.');return;}
  if (state.voice || state.voiceBusy || state.voiceStopping) return;
  if (!navigator.onLine) { toast('Cần kết nối Internet để trò chuyện bằng giọng nói.', true); return; }
- if (!$('#record-consent').checked) { toast('Bạn cần đồng ý phân tích âm thanh và chia sẻ nhật ký tiếng ho trước khi bật mic.'); $('#record-consent').focus(); return; }
  if (!$('#voice-select').value) { toast('Chưa có ID giọng khả dụng. Cần hoàn tất cấu hình Voice trên máy chủ.', true); return; }
  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) { toast('Micro cần HTTPS hoặc localhost và trình duyệt có hỗ trợ.', true); return; }
  const playbackContext=audioContextForClick();
@@ -468,7 +466,7 @@ async function startVoice(cough = false) {
   $('#voice-mute').hidden = false; $('#voice-interrupt').hidden = false; $('#voice-resume').hidden = false;
   state.voiceStartedAt = Date.now();
   if (!cough) setToolPane('chat');
-  $('#voice-orb').classList.add('active'); $('#voice-start').hidden = true; $('#cough-start').hidden = true; $('#voice-active-controls').hidden = false; $('#voice-select').disabled = true; $('#record-consent').disabled = true; $('#new-conversation').disabled = true; $('#delete-conversation').disabled = true;
+  $('#voice-orb').classList.add('active'); $('#voice-start').hidden = true; $('#cough-start').hidden = true; $('#voice-active-controls').hidden = false; $('#voice-select').disabled = true; $('#new-conversation').disabled = true; $('#delete-conversation').disabled = true;
   $('#voice-mute').textContent = 'Tắt mic'; $('#cough-analyze').hidden = !cough; $('#mobile-voice-bar').hidden = false;
   state.timer = setInterval(() => { const elapsed = Math.floor((Date.now() - state.voiceStartedAt) / 1000); const time = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')}`; $('#chat-subtitle').textContent = `Đang kết nối · ${time} / ${Math.floor(state.voiceMax / 60)} phút`; $('#mobile-voice-label').textContent = 'Đang nói · ' + time; if (elapsed >= state.voiceMax - 1) void stopVoice(); }, 1000);
   if (cough) state.coughTimer = setTimeout(() => { if (state.voice && state.cough) $('#cough-analyze').click(); }, 20000);
@@ -482,7 +480,7 @@ async function stopVoice() {
  const assessment = client?.takeAnalysisAudio();
  client?.close();
  $('#voice-orb').classList.remove('active'); $('#voice-start').hidden = false; $('#cough-start').hidden = false; $('#voice-active-controls').hidden = true; $('#voice-mute').hidden = false; $('#voice-interrupt').hidden = false; $('#voice-resume').hidden = false; $('#cough-analyze').hidden = true; $('#mobile-voice-bar').hidden = true;
- $('#voice-select').disabled = false; $('#record-consent').disabled = false; $('#voice-start').disabled = true; $('#cough-start').disabled = true; $('#new-conversation').disabled = false; $('#delete-conversation').disabled = !state.thread; $('#voice-status').textContent = 'Phiên đã kết thúc'; $('#chat-subtitle').textContent = 'Người bạn chăm sóc mỗi ngày';
+ $('#voice-select').disabled = false; $('#voice-start').disabled = true; $('#cough-start').disabled = true; $('#new-conversation').disabled = false; $('#delete-conversation').disabled = !state.thread; $('#voice-status').textContent = 'Phiên đã kết thúc'; $('#chat-subtitle').textContent = 'Người bạn chăm sóc mỗi ngày';
  if (assessment && threadId) void queueAudioAssessment(assessment,threadId);
  else if (client && !wasStarting) toast('Chưa có đủ âm thanh để phân tích; Hiếu AI không lưu bản ghi.');
  await Promise.allSettled([...state.pendingSaves]);
@@ -563,7 +561,6 @@ $('#voice-start').addEventListener('click', () => void startVoice(false));
 $('#chat-voice-open').addEventListener('click', () => {
  setToolPane('details');
  $('#voice-details').scrollIntoView({ behavior: 'smooth', block: 'start' });
- $('#record-consent').focus({ preventScroll: true });
  void loadVoices();
 });
 $('#cough-start').addEventListener('click', () => void startVoice(true));

@@ -40,7 +40,7 @@ try {
  await page.goto(base);
  await page.locator('#app-shell').waitFor({ state: 'visible' });
  await page.locator('.main-nav [data-page=companion]').click();await page.locator('#chat-voice-open').click(); await page.locator('#voice-select').selectOption('test-voice');
- await page.locator('#record-consent').check(); await page.locator('#voice-start').click();
+ await page.locator('#voice-start').click();
  await page.waitForFunction(()=>!document.querySelector('#voice-active-controls').hidden);
  await page.locator('.message.assistant').waitFor(); await page.locator('.message.user').waitFor();
  const queued=page.waitForResponse(response=>response.url().endsWith('/api/health/audio-assessment')&&response.request().method()==='POST');

@@ -1,16 +1,17 @@
-# Nghiên cứu SpO₂ bằng camera: giai đoạn 2 và 3
+# SpO₂ ước lượng bằng camera: giai đoạn 2 và 3
 
 ## Đã triển khai
 
 - Camera lấy trung bình R, G, B trên vùng ngón tay theo thời gian. Trình duyệt lấy 16 giây cuối, nội suy 25 mẫu/giây, tách thành phần nền DC và dao động AC, rồi tính `AC/DC` cho từng kênh, tỉ số đỏ/xanh lá và độ tương quan hai tín hiệu. Tín hiệu quá ngắn, bão hòa, quá yếu hoặc không đồng bộ bị loại.
-- Sau lần đo mạch, người dùng thấy đặc trưng RGB, đồ thị ba kênh màu và **ước lượng SpO₂ thử nghiệm chỉ bằng điện thoại** khi tín hiệu nằm trong miền dữ liệu huấn luyện. Không dùng kết quả này để quyết định chăm sóc hay cảnh báo admin.
+- Sau lần đo mạch, người dùng thấy đặc trưng RGB, đồ thị ba kênh màu và **SpO₂ ước lượng chỉ bằng điện thoại** khi tín hiệu đủ rõ và nằm trong miền dữ liệu huấn luyện. Kết quả được ghi rõ là thử nghiệm cùng với sai số trên bộ dữ liệu nghiên cứu.
+- Mỗi lần đo lưu nhịp mạch và SpO₂ ước lượng trong cùng một bản ghi. Sổ của thành viên hiển thị hai biểu đồ đường màu xanh dương. Nếu thành viên chọn chia sẻ, admin nhận cập nhật ngay khi đang mở ứng dụng và thấy hai chỉ số, lời giải thích, xu hướng cùng cả hai biểu đồ trên trang tổng quan.
 - `backend/spo2_calibration.py` huấn luyện mô hình hồi quy ridge có giám sát, tách tập kiểm định theo **người**, không theo từng lần đo. Dữ liệu của các mẫu điện thoại khác nhau không được gộp. Dự đoán ngoài khoảng đặc trưng đã huấn luyện bị từ chối.
 - Công cụ `scripts/train_spo2_research.py` dành cho dữ liệu nghiên cứu riêng và yêu cầu tối thiểu 100 cặp đo từ 10 người, gồm 20 mẫu đối chiếu dưới 95% trên cùng mẫu điện thoại.
-- Để có bản thử nghiệm hiện tại, `scripts/train_public_spo2.py` trích 2.657 cửa sổ RGB từ [bộ dữ liệu MIT của Hoffman và cộng sự](https://github.com/ubicomplab/oximetry-phone-cam-data), ghép nhãn SpO₂ tham chiếu và huấn luyện hồi quy ridge. Kiểm định giữ lại từng người trong 6 người cho MAE **6,449 điểm phần trăm** và RMSE **7,994 điểm phần trăm**. Mô hình được lưu tại `public/spo2-research-model.json` để tính trên trình duyệt; đặc trưng RGB không phải gửi lên dịch vụ AI.
+- Bản hiện tại dùng tín hiệu đỏ, xanh lá, tỉ số và tương quan giữa hai kênh để ước lượng; kênh xanh dương vẫn hiện trên đồ thị RGB. `scripts/train_public_spo2.py` trích 2.657 cửa sổ từ [bộ dữ liệu MIT của Hoffman và cộng sự](https://github.com/ubicomplab/oximetry-phone-cam-data), ghép nhãn SpO₂ tham chiếu và huấn luyện hồi quy ridge. Kiểm định giữ lại từng người trong 6 người cho MAE **6,536 điểm phần trăm** và RMSE **8,019 điểm phần trăm**. Mô hình được lưu tại `public/spo2-research-model.json` để tính trên trình duyệt; đặc trưng RGB được xử lý tại thiết bị.
 
-## Chưa thể kết luận
+## Giới hạn và bước tiếp theo
 
-Mô hình đã huấn luyện trên dữ liệu công khai, **chưa được kiểm định trên mẫu điện thoại của ứng dụng này**. Camera RGB và đèn flash trắng không cung cấp hai bước sóng đỏ/hồng ngoại đã hiệu chuẩn như máy đo SpO₂ chuyên dụng. Khác biệt cảm biến, flash, tự động phơi sáng, màu da và cách đặt ngón tay có thể làm sai số trên điện thoại thực lớn hơn mức báo cáo. Giai đoạn 4 vẫn cần kiểm thử trên nhiều người và thiết bị với phép đo tham chiếu trước khi dùng cho mục đích sức khỏe.
+Mô hình đã huấn luyện trên dữ liệu công khai; sai số trên điện thoại đang dùng ứng dụng có thể khác mức báo cáo. Cảm biến, flash, tự động phơi sáng, màu da và cách đặt ngón tay đều ảnh hưởng tín hiệu. Giai đoạn 4 là thử trên nhiều người và thiết bị, rồi đối chiếu kết quả để định lượng sai số thực tế.
 
 Không cố tạo tình trạng thiếu oxy để thu mẫu thấp. Số đối chiếu phải đến từ thiết bị phù hợp và được ghi đúng thời điểm.
 

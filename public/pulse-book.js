@@ -57,6 +57,39 @@ export function pulseChart(readings, title = 'Biểu đồ nhịp mạch') {
   return wrap;
 }
 
+export function spo2Chart(readings, title = 'Biểu đồ SpO₂ ước lượng') {
+  const points = readings.filter(row => Number.isInteger(row.spo2_percent)).slice(0, 20).reverse();
+  const wrap = node('div', '', 'pulse-chart-wrap spo2-chart-wrap');
+  wrap.append(node('h4', title));
+  if (!points.length) { wrap.append(node('p', 'Chưa có lần đo SpO₂ trong nhóm này.', 'pulse-empty')); return wrap; }
+  const ns = 'http://www.w3.org/2000/svg', svg = document.createElementNS(ns, 'svg');
+  const compact = window.matchMedia('(max-width: 700px)').matches;
+  const left = compact ? 48 : 58, right = compact ? 338 : 640;
+  svg.setAttribute('viewBox', `0 0 ${compact ? 360 : 680} 280`);
+  svg.setAttribute('role', 'img');
+  svg.setAttribute('aria-label', `${title}; ${points.length} lần đo, trục đứng từ 70 đến 100 phần trăm.`);
+  const add = (tag, attrs = {}, label = '') => {
+    const item = document.createElementNS(ns, tag);
+    for (const [key, value] of Object.entries(attrs)) item.setAttribute(key, value);
+    if (label) item.textContent = label;
+    svg.append(item); return item;
+  };
+  const x = index => left + (points.length === 1 ? (right - left) / 2 : index * (right - left) / (points.length - 1));
+  const y = value => 218 - (value - 70) * 174 / 30;
+  add('rect', {x:left,y:y(100),width:right-left,height:y(95)-y(100),fill:'#eff6ff',rx:5});
+  for (let tick = 70; tick <= 100; tick += 5) {
+    add('line', {x1:left,x2:right,y1:y(tick),y2:y(tick),stroke:tick%10===0?'#adc5e5':'#cedff2','stroke-width':tick%10===0?1.5:1.1,'stroke-dasharray':tick%10===0?'none':'3 4'});
+    add('text', {x:left-12,y:y(tick)+5,'text-anchor':'end',fill:'#536987','font-size':14},String(tick));
+  }
+  const guides = [...new Set([0, Math.floor((points.length - 1) / 2), points.length - 1])];
+  guides.forEach(index => add('line', {x1:x(index),x2:x(index),y1:44,y2:218,stroke:'#d6e3f4','stroke-width':1,'stroke-dasharray':'4 5'}));
+  if (points.length > 1) add('polyline', {points:points.map((row,index)=>`${x(index)},${y(row.spo2_percent)}`).join(' '),fill:'none',stroke:'#1769d2','stroke-width':3.5,'stroke-linecap':'round','stroke-linejoin':'round'});
+  points.forEach((row,index)=>{const dot=add('circle',{cx:x(index),cy:y(row.spo2_percent),r:6,fill:'#1769d2',stroke:'#fff','stroke-width':2});const tip=document.createElementNS(ns,'title');tip.textContent=`${dateLabel(row.created)}: SpO₂ ước lượng ${row.spo2_percent}%`;dot.append(tip);});
+  guides.forEach(index => add('text',{x:x(index),y:252,'text-anchor':index===0&&points.length>1?'start':index===points.length-1&&points.length>1?'end':'middle',fill:'#536987','font-size':13},new Date(points[index].created).toLocaleDateString('vi-VN',{day:'2-digit',month:'2-digit'})));
+  wrap.append(svg,node('p','Vùng xanh: 95–100%. Mỗi chấm là một lần đo SpO₂ ước lượng; đường nối giúp xem diễn biến.','tiny'));
+  return wrap;
+}
+
 export function mountPulseBook({ api, toast }) {
   const section = node('section', '', 'panel health-card pulse-book');
   section.innerHTML = '<div class="pulse-book-head"><div><p class="pulse-kicker">THEO DÕI SỨC KHỎE</p><h3>♡ Sổ nhịp mạch</h3><p class="muted">Lịch sử từng lần đo và xu hướng lúc nghỉ của riêng bạn.</p></div><div class="pulse-latest" aria-live="polite"><span>GẦN NHẤT</span><strong data-latest>—</strong><small>lần/phút</small></div></div><div class="pulse-tabs" role="group" aria-label="Chọn điều kiện đo"><button type="button" data-filter="rest" aria-pressed="true">Lúc nghỉ</button><button type="button" data-filter="activity" aria-pressed="false">Sau vận động</button></div><div data-chart></div><p class="pulse-trend" data-trend role="status">Đang tải lịch sử…</p><div data-history></div>';
@@ -67,6 +100,7 @@ export function mountPulseBook({ api, toast }) {
   const draw = () => {
     const selected = rows.filter(row => row.condition === filter);
     chart.replaceChildren(pulseChart(selected, `Nhịp mạch ${conditionLabel(filter).toLowerCase()}`));
+    if(selected.some(row=>Number.isInteger(row.spo2_percent)))chart.append(spo2Chart(selected,`SpO₂ ước lượng ${conditionLabel(filter).toLowerCase()}`));
     section.querySelector('[data-latest]').textContent = rows[0]?.bpm ?? '—';
     trend.textContent = filter === 'rest' ? trendData?.message || 'Chưa có xu hướng.' : 'Các lần đo sau vận động được lưu riêng. Nhận xét xu hướng chỉ dựa trên lần đo lúc nghỉ.';
     trend.classList.toggle('pulse-trend-attention', filter === 'rest' && ['repeated_low', 'repeated_high', 'change'].includes(trendData?.kind));
@@ -79,7 +113,7 @@ export function mountPulseBook({ api, toast }) {
       const item = node('div', '', 'pulse-reading');
       const main = node('div');
       main.append(node('strong', String(row.bpm)), node('span', ' lần/phút'));
-      const detail = node('div', `${dateLabel(row.created)} · ${row.shared ? 'Đã chia sẻ' : 'Riêng tư'} · Tín hiệu ${Math.round(row.quality * 100)}%`, 'pulse-reading-detail');
+      const detail = node('div', `${dateLabel(row.created)} · ${row.shared ? 'Đã chia sẻ' : 'Riêng tư'}${row.spo2_percent===null?'':` · SpO₂ ước lượng ${row.spo2_percent}%`} · Tín hiệu ${Math.round(row.quality * 100)}%`, 'pulse-reading-detail');
       const remove = node('button', 'Xóa', 'text-button');
       remove.type = 'button'; remove.setAttribute('aria-label', `Xóa lần đo ${row.bpm} lần/phút lúc ${dateLabel(row.created)}`);
       remove.onclick = async () => {

@@ -1,6 +1,6 @@
-"""Research-only supervised calibration for phone RGB features.
+"""Supervised calibration for experimental camera SpO2 estimates.
 
-The fitted model is not a pulse oximeter and must not be used for care decisions.
+Prediction uncertainty depends on the phone camera and measurement conditions.
 """
 
 import hashlib
@@ -11,8 +11,8 @@ from statistics import mean
 FEATURES = ('redAcDc', 'greenAcDc', 'blueAcDc', 'redGreenRatio', 'redGreenCorrelation')
 
 
-def vector(features):
-    return [float(features[name]) for name in FEATURES]
+def vector(features, names=FEATURES):
+    return [float(features[name]) for name in names]
 
 
 def solve(matrix, target):
@@ -33,26 +33,26 @@ def solve(matrix, target):
     return [row[-1] for row in a]
 
 
-def fit(rows, ridge=2.0):
-    raw = [vector(row['features']) for row in rows]
+def fit(rows, ridge=2.0, features=FEATURES):
+    raw = [vector(row['features'], features) for row in rows]
     centers = [mean(values) for values in zip(*raw)]
     scales = [max(.000001, math.sqrt(mean((row[index] - centers[index]) ** 2 for row in raw)))
-              for index in range(len(FEATURES))]
+              for index in range(len(features))]
     transformed = [[1.0] + [(value - centers[index]) / scales[index]
                             for index, value in enumerate(row)] for row in raw]
-    size = len(FEATURES) + 1
+    size = len(features) + 1
     matrix = [[sum(row[i] * row[j] for row in transformed) + (ridge if i == j and i else 0)
                for j in range(size)] for i in range(size)]
     target = [sum(row[i] * sample['reference_spo2'] for row, sample in zip(transformed, rows))
               for i in range(size)]
-    return {'features': FEATURES, 'center': centers, 'scale': scales,
+    return {'features': features, 'center': centers, 'scale': scales,
             'weights': solve(matrix, target),
-            'min': [min(row[i] for row in raw) for i in range(len(FEATURES))],
-            'max': [max(row[i] for row in raw) for i in range(len(FEATURES))]}
+            'min': [min(row[i] for row in raw) for i in range(len(features))],
+            'max': [max(row[i] for row in raw) for i in range(len(features))]}
 
 
 def predict(model, features, allow_extrapolation=False):
-    raw = vector(features)
+    raw = vector(features, model.get('features', FEATURES))
     if any(not math.isfinite(value) or (not allow_extrapolation and (value < lower or value > upper))
            for value, lower, upper in zip(raw, model['min'], model['max'])):
         return None

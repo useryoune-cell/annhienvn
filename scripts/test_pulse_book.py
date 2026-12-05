@@ -45,12 +45,16 @@ async def main():
             assert len((await member.get('/api/health/pulse-readings/mine')).json()['readings']) == 1
             assert (await owner.get('/api/health/pulse-readings/mine')).json()['readings'] == []
             assert (await owner.get('/api/health/dashboard')).json()['pulseReadings'] == []
+            assert (await owner.get('/api/health/pulse-readings/shared/' + private_id)).status_code == 404
             assert (await owner.delete('/api/health/pulse-readings/' + private_id)).status_code == 404
-            shared = {**private, 'bpm': 74, 'shared': True}
+            shared = {**private, 'bpm': 74, 'shared': True, 'spo2Percent': 89, 'spo2Mae': 6.5}
             response = await member.post('/api/health/pulse-readings', json=shared)
             assert response.status_code == 201, response.text
             dashboard = (await owner.get('/api/health/dashboard')).json()
             assert [row['bpm'] for row in dashboard['pulseReadings']] == [74]
+            assert dashboard['pulseReadings'][0]['spo2_percent'] == 89
+            assert (await owner.get('/api/health/pulse-readings/shared/' + response.json()['id'])).json()['spo2_percent'] == 89
+            assert (await member.get('/api/health/pulse-readings/shared/' + response.json()['id'])).status_code == 403
             for bpm in (110, 112, 109):
                 alert_reading = await member.post('/api/health/pulse-readings', json={**shared, 'bpm': bpm})
                 assert alert_reading.status_code == 201, alert_reading.text
@@ -60,6 +64,8 @@ async def main():
             assert not any(row['id'] == private_id for row in dashboard['pulseReadings'])
             bad = await member.post('/api/health/pulse-readings', json={**shared, 'condition': 'unknown'})
             assert bad.status_code == 400
+            bad_spo2 = await member.post('/api/health/pulse-readings', json={**shared, 'spo2Percent': 105})
+            assert bad_spo2.status_code == 400
             assert (await member.delete('/api/health/pulse-readings/' + private_id)).status_code == 200
             assert [row['bpm'] for row in (await member.get('/api/health/pulse-readings/mine')).json()['readings']] == [109, 112, 110, 74]
             assert len((await owner.get('/api/health/dashboard')).json()['pulseAlerts']) == 1
