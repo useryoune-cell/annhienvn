@@ -124,6 +124,23 @@ async def main():
                         break
                     await asyncio.sleep(.02)
                 assert not realtime.active
+                read_ticket = await client.post('/api/voice/read/session', json={'threadId': thread['id']})
+                assert read_ticket.status_code == 200 and 'test-only-secret' not in read_ticket.text
+                read_url = f'ws://127.0.0.1:{port}' + read_ticket.json()['url']
+                async with connect(read_url, additional_headers=headers) as ws:
+                    assert json.loads(await ws.recv())['type'] == 'session.updated'
+                    assert 'Chỉ đọc nguyên văn' in configs[-1]['session']['instructions']
+                    assert configs[-1]['session']['audio']['input']['noise_reduction'] is None
+                    await ws.send(json.dumps({'type': 'conversation.item.create', 'item': {
+                        'type': 'message', 'role': 'user', 'content': [{'type': 'input_text', 'text': 'Xin chào bà Lan.'}]}}))
+                    await ws.send(json.dumps({'type': 'response.create'}))
+                    assert json.loads(await ws.recv())['type'] == 'response.output_audio.delta'
+                    assert any(event.get('type') == 'conversation.item.create' for event in received)
+                for _ in range(50):
+                    if not realtime.active:
+                        break
+                    await asyncio.sleep(.02)
+                assert not realtime.active
                 invite = db.one("SELECT invite_code FROM families WHERE name='Voice family'")['invite_code']
                 async with httpx.AsyncClient(base_url=base) as guest:
                     joined = await guest.post('/api/join', json={'code': invite, 'name': 'Khách Voice'})

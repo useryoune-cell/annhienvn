@@ -3,10 +3,10 @@
  * PCM16 mono 24 kHz through an authenticated same-origin WebSocket proxy.
  */
 export class SkyTruongVoice {
-  /** @param {{createSession:()=>Promise<any>,onEvent?:(event:any)=>void,onError?:(error:Error)=>void,playAudio?:boolean}} options */
-  constructor({createSession,onEvent=()=>{},onError=()=>{},playAudio=true}) {
+  /** @param {{createSession:()=>Promise<any>,onEvent?:(event:any)=>void,onError?:(error:Error)=>void,playAudio?:boolean,audioContext?:AudioContext}} options */
+  constructor({createSession,onEvent=()=>{},onError=()=>{},playAudio=true,audioContext=null}) {
     if(typeof createSession!=="function")throw Error("createSession is required");
-    Object.assign(this,{createSession,onEvent,onError,playAudio,sources:new Set(),cancelled:new Set(),muted:false,epoch:0,analysisFrames:[],analysisBytes:0});
+    Object.assign(this,{createSession,onEvent,onError,playAudio,context:audioContext,sources:new Set(),cancelled:new Set(),muted:false,epoch:0,analysisFrames:[],analysisBytes:0});
   }
   async start({input="audio",cough=false}={}) {
     if(input!=="audio"&&input!=="text")throw Error("input must be audio or text");
@@ -14,7 +14,7 @@ export class SkyTruongVoice {
     this.starting=true;const epoch=++this.epoch;
     try {
       if(this.playAudio!==false||input==="audio"){
-      this.context=new AudioContext({sampleRate:48000,latencyHint:"interactive"});
+      this.context||=new AudioContext({sampleRate:48000,latencyHint:"interactive"});
       await this.context.resume();
       if(this.context.sampleRate!==48000)throw Error("48 kHz Web Audio is required");
       }
