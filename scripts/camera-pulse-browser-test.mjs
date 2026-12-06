@@ -1,0 +1,31 @@
+import assert from 'node:assert/strict';
+import {chromium} from '@playwright/test';
+
+const browser=await chromium.launch({headless:true,...(process.env.TEST_CHROMIUM?{executablePath:process.env.TEST_CHROMIUM}:{})});
+try{
+ const page=await browser.newPage({viewport:{width:390,height:844}});
+ await page.goto(process.env.TEST_URL||'http://localhost:3218');
+ await page.evaluate(async()=>{
+  const {mountCameraPulse}=await import('/camera-pulse.js');
+  document.body.innerHTML='<main id="camera-test"></main>';
+  window.pulseSpeech=[];
+  const source=document.createElement('canvas');source.width=320;source.height=240;
+  const paint=source.getContext('2d');let frame=0;
+  const draw=()=>{const wave=Math.sin(2*Math.PI*72*frame/600);paint.fillStyle=`rgb(${Math.round(170+8*wave)},${Math.round(70+4*wave)},20)`;paint.fillRect(0,0,320,240);frame++;};
+  draw();const timer=setInterval(draw,100);
+  const stream=source.captureStream(10);const track=stream.getVideoTracks()[0];
+  track.getCapabilities=()=>({torch:true});track.applyConstraints=async()=>{};
+  navigator.mediaDevices.getUserMedia=async()=>stream;
+  const card=mountCameraPulse({post:async()=>({}),onResponse:text=>window.pulseSpeech.push(text)});
+  document.querySelector('#camera-test').append(card);
+  window.stopPulseFixture=()=>{clearInterval(timer);stream.getTracks().forEach(item=>item.stop());};
+ });
+ await page.locator('[data-start]').click();
+ await page.waitForFunction(()=>document.querySelector('.camera-pulse-status')?.textContent==='Đã lưu vào Sổ nhịp mạch.',null,{timeout:42000});
+ const result=await page.evaluate(()=>({bpm:Number(document.querySelector('[data-bpm]').textContent),spoken:window.pulseSpeech,canReplay:!document.querySelector('[data-read-result]').hidden}));
+ assert.ok(Math.abs(result.bpm-72)<=3,JSON.stringify(result));
+ assert.ok(result.spoken.some(text=>text.includes('Nhịp mạch ước tính')&&text.includes('SpO₂')),JSON.stringify(result));
+ assert.equal(result.canReplay,true);
+ await page.evaluate(()=>window.stopPulseFixture());
+ console.log('PASS: 10 fps phone camera stream yields pulse, text and replayable voice response.');
+}finally{await browser.close();}

@@ -82,21 +82,25 @@ class Realtime:
     def valid(self, request, ticket):
         principal = self.family.auth(request)
         member = principal['member'] if principal else None
-        return bool(member and member['id'] == ticket['member_id'] and self.care.db.one('SELECT id FROM threads WHERE id=? AND member_id=? AND family_id=?', (ticket['thread_id'], member['id'], member['family_id'])))
+        if not member or member['id'] != ticket['member_id']:
+            return False
+        if ticket.get('general_read'):
+            return True
+        return bool(self.care.db.one('SELECT id FROM threads WHERE id=? AND member_id=? AND family_id=?', (ticket['thread_id'], member['id'], member['family_id'])))
 
     def install(self, app, limiter):
         @app.get('/api/voice/options')
         async def options():
             return dict(transport='realtime_proxy', model='gpt-realtime-2.1', voices={'data': [{'id': 'marin', 'name': 'Marin · mặc định'}]}, configuredVoice='marin', needsTts=False, capabilities={'input': {'sample_rate': 24000}, 'output': {'sample_rate': 24000}, 'turn_control': 'client_vad', 'max_session_seconds': 300})
 
-        def issue_ticket(request: Request, read_aloud=False):
+        def issue_ticket(request: Request, read_aloud=False, general_read=False):
             limiter.check(request, 'voice_read' if read_aloud else 'voice', 30 if read_aloud else 8, 60)
             key = os.getenv('SKYTRUONG_VOICE_API_KEY') or os.getenv('SKYTRUONG_API_KEY')
             if not key:
                 fail(503, 'Máy chủ chưa có SKYTRUONG_API_KEY.', code='missing_api_key')
             data, member = request.state.payload, request.state.member
-            thread = self.care.thread(member, data.get('threadId'), True)
-            if thread['mode'] != 'companion':
+            thread = None if general_read else self.care.thread(member, data.get('threadId'), True)
+            if thread and thread['mode'] != 'companion':
                 fail(400, 'Chỉ mở cuộc gọi trong mục Tâm sự.')
             if data.get('voice', 'marin') != 'marin' or type(data.get('cough', False)) is not bool:
                 fail(400, 'Chọn giọng Realtime hợp lệ.')
@@ -111,7 +115,7 @@ class Realtime:
             token = secrets.token_hex(32)
             instructions = ('Bạn là giọng đọc tiếng Việt. Chỉ đọc nguyên văn nội dung người dùng gửi, '
                             'không trả lời, giải thích hay thêm lời nào. Giữ cách xưng hô và dấu câu tự nhiên.') if read_aloud else self.care.instructions(thread, data.get('cough', False))
-            self.tickets[token] = dict(member_id=member['id'], thread_id=thread['id'], cookie=digest(request.headers.get('cookie', '')), expires=time.monotonic() + 60, cough=data.get('cough', False) and not read_aloud, instructions=instructions, read_aloud=read_aloud)
+            self.tickets[token] = dict(member_id=member['id'], thread_id=thread['id'] if thread else None, general_read=general_read, cookie=digest(request.headers.get('cookie', '')), expires=time.monotonic() + 60, cough=data.get('cough', False) and not read_aloud, instructions=instructions, read_aloud=read_aloud)
             return dict(transport='realtime_proxy', url='/api/voice/realtime?token=' + token, sample_rate=24000, input_sample_rate=24000, voice='marin', model='gpt-realtime-2.1', max_seconds=300, turn_control='client_vad')
 
         @app.post('/api/voice/session')
@@ -121,6 +125,10 @@ class Realtime:
         @app.post('/api/voice/read/session')
         async def read_ticket(request: Request):
             return issue_ticket(request, read_aloud=True)
+
+        @app.post('/api/voice/read/general-session')
+        async def general_read_ticket(request: Request):
+            return issue_ticket(request, read_aloud=True, general_read=True)
 
         @app.websocket('/api/voice/realtime')
         async def socket(client: WebSocket):

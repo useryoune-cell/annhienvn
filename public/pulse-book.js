@@ -88,12 +88,13 @@ export function spo2Chart(readings, title = 'Biểu đồ SpO₂ ước lượng
   return wrap;
 }
 
-export function mountPulseBook({ api, toast }) {
+export function mountPulseBook({ api, toast, speak = () => {}, prepareSpeech = () => null }) {
   const section = node('section', '', 'panel health-card pulse-book');
-  section.innerHTML = '<div class="pulse-book-head"><div><p class="pulse-kicker">THEO DÕI SỨC KHỎE</p><h3>♡ Sổ nhịp mạch</h3><p class="muted">Lịch sử từng lần đo và xu hướng lúc nghỉ của riêng bạn.</p></div><div class="pulse-latest" aria-live="polite"><span>GẦN NHẤT</span><strong data-latest>—</strong><small>lần/phút</small></div></div><div class="pulse-tabs" role="group" aria-label="Chọn điều kiện đo"><button type="button" data-filter="rest" aria-pressed="true">Lúc nghỉ</button><button type="button" data-filter="activity" aria-pressed="false">Sau vận động</button></div><div data-chart></div><p class="pulse-trend" data-trend role="status">Đang tải lịch sử…</p><div data-history></div>';
+  section.innerHTML = '<div class="pulse-book-head"><div><p class="pulse-kicker">THEO DÕI SỨC KHỎE</p><h3>♡ Sổ nhịp mạch</h3><p class="muted">Lịch sử từng lần đo và xu hướng lúc nghỉ của riêng bạn.</p></div><div class="pulse-latest" aria-live="polite"><span>GẦN NHẤT</span><strong data-latest>—</strong><small>lần/phút</small></div></div><div class="pulse-tabs" role="group" aria-label="Chọn điều kiện đo"><button type="button" data-filter="rest" aria-pressed="true">Lúc nghỉ</button><button type="button" data-filter="activity" aria-pressed="false">Sau vận động</button></div><div data-chart></div><p class="pulse-trend" data-trend role="status">Đang tải lịch sử…</p><button type="button" class="text-button read-message" data-read-trend>🔊 Nghe nhận xét xu hướng</button><div data-history></div>';
   const chart = section.querySelector('[data-chart]');
   const history = section.querySelector('[data-history]');
   const trend = section.querySelector('[data-trend]');
+  section.querySelector('[data-read-trend]').onclick = () => speak(trend.textContent, { manual: true });
   let rows = [], filter = 'rest', trendData = null;
   const draw = () => {
     const selected = rows.filter(row => row.condition === filter);
@@ -128,9 +129,11 @@ export function mountPulseBook({ api, toast }) {
     catch (error) { trend.textContent = `Không tải được Sổ nhịp mạch: ${error.message}`; }
   };
   section.querySelectorAll('[data-filter]').forEach(button => button.onclick = () => {
+    const audio = prepareSpeech();
     filter = button.dataset.filter;
     section.querySelectorAll('[data-filter]').forEach(tab => tab.setAttribute('aria-pressed', String(tab === button)));
     draw();
+    speak(trend.textContent, { context: audio });
   });
   void reload();
   return { section, reload };

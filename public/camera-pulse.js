@@ -1,6 +1,8 @@
 import { extractRgbFeatures, rgbSignalChart, estimateRgbSpO2, spo2Feedback } from './spo2-research.js';
 
 const TARGET_SECONDS = 20;
+const MAX_SECONDS = 35;
+const releaseAudio = context => { if (context && context.state !== 'closed') void context.close().catch(() => {}); };
 let active = null;
 let generation = 0;
 
@@ -8,7 +10,7 @@ function channelPulse(samples, channel) {
   const end = samples.at(-1).t;
   const start = end - 16000;
   const recent = samples.filter(sample => sample.t >= start);
-  if (recent.length < 220 || recent.at(-1).t - recent[0].t < 15000) return null;
+  if (recent.length < 120 || recent.at(-1).t - recent[0].t < 15000) return { reason: 'samples' };
   const step = 40;
   const values = [];
   let position = 0;
@@ -26,7 +28,8 @@ function channelPulse(samples, channel) {
   });
   const n = signal.length;
   const strength = Math.sqrt(signal.reduce((sum, value) => sum + value * value, 0) / n);
-  if (strength < .12 || strength > 25) return null;
+  if (strength < .05) return { reason: 'flat' };
+  if (strength > 25) return { reason: 'unstable' };
   const windowed = signal.map((value, index) => value * (.5 - .5 * Math.cos(2 * Math.PI * index / (n - 1))));
   let total = 0, best = { power: 0, bin: 0 };
   const powers = new Map();
@@ -41,23 +44,40 @@ function channelPulse(samples, channel) {
     powers.set(bin, power); total += power;
     if (power > best.power) best = { power, bin };
   }
-  if (!total || best.power / total < .24) return null;
+  if (!total || best.power / total < .24) return { reason: 'irregular' };
   const left = powers.get(best.bin - 1) || 0, right = powers.get(best.bin + 1) || 0;
   const denominator = left - 2 * best.power + right;
   const adjustment = denominator ? Math.max(-.5, Math.min(.5, .5 * (left - right) / denominator)) : 0;
   return { bpm: (best.bin + adjustment) * 1500 / n, quality: best.power / total };
 }
 
-export function analyzePulse(samples) {
-  if (!Array.isArray(samples) || samples.length < 220) return null;
-  const candidates = ['g', 'r'].map(channel => channelPulse(samples, channel)).filter(Boolean);
-  if (!candidates.length) return null;
+function pulseAnalysis(samples) {
+  if (!Array.isArray(samples) || samples.length < 120) return { signal: null, reason: 'samples' };
+  const channels = ['g', 'r'].map(channel => channelPulse(samples, channel));
+  const candidates = channels.filter(item => Number.isFinite(item.bpm));
+  if (!candidates.length) {
+    const reasons = channels.map(item => item.reason);
+    return { signal: null, reason: reasons.includes('samples') ? 'samples' : reasons.every(reason => reason === 'flat') ? 'flat' : reasons.includes('unstable') ? 'unstable' : 'irregular' };
+  }
   candidates.sort((a, b) => b.quality - a.quality);
-  if (candidates.length > 1 && candidates[1].quality > .3 && Math.abs(candidates[0].bpm - candidates[1].bpm) > 15) return null;
+  if (candidates.length > 1 && candidates[1].quality > .3 && Math.abs(candidates[0].bpm - candidates[1].bpm) > 15) return { signal: null, reason: 'mismatch' };
   const best = candidates[0];
-  if (best.bpm < 40 || best.bpm > 190) return null;
-  return { bpm: Math.round(best.bpm), quality: Math.round(best.quality * 100) / 100, seconds: Math.round((samples.at(-1).t - samples[0].t) / 1000) };
+  if (best.bpm < 40 || best.bpm > 190) return { signal: null, reason: 'range' };
+  return { signal: { bpm: Math.round(best.bpm), quality: Math.round(best.quality * 100) / 100, seconds: Math.round((samples.at(-1).t - samples[0].t) / 1000) }, reason: null };
 }
+
+export function analyzePulse(samples) {
+  return pulseAnalysis(samples).signal;
+}
+
+const pulseHint = {
+  samples: 'Camera lấy quá ít khung hình. Giữ màn hình sáng và không chuyển ứng dụng.',
+  flat: 'Màu gần như không dao động. Đặt ngón tay nhẹ hơn, che kín camera và flash.',
+  unstable: 'Ánh sáng thay đổi quá mạnh. Giữ ngón tay và điện thoại yên.',
+  irregular: 'Chưa thấy nhịp lặp lại rõ. Đặt ngón tay nhẹ, che kín camera và flash rồi giữ yên.',
+  mismatch: 'Hai kênh màu cho nhịp khác nhau. Giữ ngón tay ổn định, không ấn mạnh.',
+  range: 'Nhịp tín hiệu nằm ngoài khoảng app hỗ trợ. Hãy đo lại sau khi nghỉ.'
+};
 
 export function pulseFeedback({ bpm, quality }) {
   const clarity = quality >= .45 ? 'Tín hiệu khá rõ.' : 'Tín hiệu vừa đủ rõ.';
@@ -73,7 +93,7 @@ export function stopCameraPulse() {
   active = null;
 }
 
-export function mountCameraPulse({ post, onMeasured }) {
+export function mountCameraPulse({ post, onMeasured, onResponse = () => {}, prepareSpeech = () => null }) {
   stopCameraPulse();
   const card = document.createElement('section');
   card.className = 'panel health-card camera-pulse';
@@ -83,7 +103,7 @@ export function mountCameraPulse({ post, onMeasured }) {
     <div class="pulse-options"><label>Điều kiện đo<select data-condition><option value="rest">Đã ngồi nghỉ ít nhất 5 phút</option><option value="activity">Sau khi vận động</option></select></label><label class="consent"><input type="checkbox" data-share><span>Chia sẻ lần đo này với chủ gia đình và admin</span></label></div>
     <video playsinline muted autoplay hidden aria-label="Hình camera trong lúc đo"></video>
     <p class="camera-pulse-status" role="status">Sẵn sàng. Camera chỉ bật khi bạn bấm bắt đầu.</p>
-    <div class="camera-pulse-actions"><button class="button primary" type="button" data-start>Bắt đầu đo</button><button class="button secondary" type="button" data-stop hidden>Dừng</button><button class="button secondary" type="button" data-explain hidden>Nhờ Hiếu AI giải thích</button></div>
+    <div class="camera-pulse-actions"><button class="button primary" type="button" data-start>Bắt đầu đo</button><button class="button secondary" type="button" data-stop hidden>Dừng</button><button class="button secondary" type="button" data-explain hidden>Nhờ Hiếu AI giải thích</button><button class="button secondary" type="button" data-read-result hidden>🔊 Nghe lại kết quả</button></div>
     <div class="camera-result-grid" data-results hidden>
       <section class="camera-result-panel" aria-label="Kết quả nhịp mạch"><h4>Nhịp mạch</h4><div class="camera-result-value"><strong data-bpm>—</strong><span>lần/phút</span></div><p class="camera-pulse-result" aria-live="polite"></p></section>
       <section class="camera-result-panel camera-result-spo2" aria-label="Ước lượng SpO₂ thử nghiệm"><h4>SpO₂ ước lượng</h4><div class="camera-result-value"><strong data-spo2-value>—</strong><span>%</span></div><p data-spo2-estimate role="status"></p><p class="tiny" data-spo2-uncertainty></p></section>
@@ -95,6 +115,7 @@ export function mountCameraPulse({ post, onMeasured }) {
   const spo2Value = card.querySelector('[data-spo2-value]'), spo2Status = card.querySelector('[data-spo2-estimate]');
   const spo2Uncertainty = card.querySelector('[data-spo2-uncertainty]');
   const startButton = card.querySelector('[data-start]'), stopButton = card.querySelector('[data-stop]'), explainButton = card.querySelector('[data-explain]');
+  const readButton = card.querySelector('[data-read-result]');
   const research = card.querySelector('[data-research]');
   const rgbChart = document.createElement('div');
   rgbChart.className = 'spo2-rgb-chart';
@@ -103,7 +124,14 @@ export function mountCameraPulse({ post, onMeasured }) {
   const context = canvas.getContext('2d', { willReadFrequently: true });
   let measurement = null;
   let rgbFeatures = null;
-  function stop(message = 'Đã dừng đo.') {
+  let responseAudio = null;
+  let spokenResult = '';
+  function announce(text, audio = null) {
+    spokenResult = text;
+    readButton.hidden = !text;
+    onResponse(text, { context: audio });
+  }
+  function stop(message = 'Đã dừng đo.', keepAudio = false) {
     if (active?.card !== card) return;
     generation++;
     const session = active; active = null;
@@ -114,12 +142,14 @@ export function mountCameraPulse({ post, onMeasured }) {
     video.pause(); video.srcObject = null; video.hidden = true;
     startButton.disabled = false; stopButton.hidden = true;
     status.textContent = message;
+    if (!keepAudio && responseAudio) { releaseAudio(responseAudio); responseAudio = null; }
   }
   async function start() {
     if (active || !window.isSecureContext || !navigator.mediaDevices?.getUserMedia || !context) {
       status.textContent = 'Thiết bị hoặc trình duyệt chưa hỗ trợ đo bằng camera trên HTTPS.'; return;
     }
-    startButton.disabled = true; explainButton.hidden = true; measurement = null; rgbFeatures = null; result.textContent = ''; spo2Status.textContent = ''; spo2Uncertainty.textContent = ''; results.hidden = true; research.hidden = true;
+    responseAudio = prepareSpeech();
+    startButton.disabled = true; explainButton.hidden = true; readButton.hidden = true; spokenResult = ''; measurement = null; rgbFeatures = null; result.textContent = ''; spo2Status.textContent = ''; spo2Uncertainty.textContent = ''; results.hidden = true; research.hidden = true;
     status.textContent = 'Đang xin quyền camera và bật flash…';
     const ticket = ++generation;
     let stream;
@@ -138,7 +168,7 @@ export function mountCameraPulse({ post, onMeasured }) {
       const frame = now => {
         if (active !== session) return;
         if (!card.isConnected || document.hidden || document.querySelector('#page-family')?.hidden) { stop('Đã tắt camera khi rời trang.'); return; }
-        if (now - session.started > 50000) { stop('Hết thời gian. Hãy thử lại và giữ ngón tay yên.'); return; }
+        if (now - session.started > 50000) { const message = 'Hết thời gian. Camera chưa nhận đủ tín hiệu từ ngón tay. Hãy kiểm tra vị trí camera và flash rồi thử lại.'; stop(message, true); announce(message, responseAudio); responseAudio = null; return; }
         session.frame = requestAnimationFrame(frame);
         if (now - session.lastFrame < 50 || video.readyState < 2) return;
         session.lastFrame = now;
@@ -160,9 +190,16 @@ export function mountCameraPulse({ post, onMeasured }) {
         if (!session.first) session.first = now;
         session.samples.push({ t: now, r: red / 576, g: green / 576, b: blue / 576 });
         const elapsed = (now - session.first) / 1000;
-        if (elapsed >= TARGET_SECONDS) {
-          const signal = analyzePulse(session.samples);
-          stop(signal ? 'Đã đo xong.' : 'Tín hiệu chưa đủ rõ. Giữ tay yên hơn và thử lại.');
+        if (elapsed >= TARGET_SECONDS && (!session.lastAnalysis || now - session.lastAnalysis >= 1000)) {
+          session.lastAnalysis = now;
+          const { signal, reason } = pulseAnalysis(session.samples);
+          if (!signal && elapsed < MAX_SECONDS) {
+            status.textContent = `Đang lấy thêm tín hiệu… ${Math.floor(elapsed)}/${MAX_SECONDS} giây. ${pulseHint[reason]}`;
+            return;
+          }
+          const finalMessage = signal ? 'Đã đo xong.' : `Chưa đo được nhịp mạch. ${pulseHint[reason]}`;
+          stop(finalMessage, true);
+          if (!signal) { announce(finalMessage, responseAudio); responseAudio = null; }
           if (signal) {
             measurement = signal; bpmValue.textContent = signal.bpm;
             result.textContent = pulseFeedback(signal).replace(/^Nhịp mạch ước tính: \d+ lần\/phút\. /, '');
@@ -186,9 +223,12 @@ export function mountCameraPulse({ post, onMeasured }) {
                     ? spo2Feedback(value.percent)
                     : 'Tín hiệu màu chưa phù hợp để tính SpO₂. Hãy đo lại, giữ ngón tay yên và che kín camera.';
                   spo2Uncertainty.textContent = value ? `Sai số nghiên cứu trung bình ${value.heldOutMae} điểm %; có thể khác theo điện thoại.` : '';
-                }
+                  announce(`${pulseFeedback(signal)} ${value ? spo2Feedback(value.percent) : spo2Status.textContent}`, responseAudio);
+                  responseAudio = null;
+                } else if (responseAudio) { releaseAudio(responseAudio); responseAudio = null; }
                 return value;
-              }).catch(() => { if (card.isConnected && measurement === signal) { spo2Value.textContent = '—'; spo2Status.textContent = 'Chưa tải được mô hình thử nghiệm.'; spo2Uncertainty.textContent = ''; } return null; }) : Promise.resolve(null);
+              }).catch(() => { if (card.isConnected && measurement === signal) { spo2Value.textContent = '—'; spo2Status.textContent = 'Chưa tải được mô hình thử nghiệm.'; spo2Uncertainty.textContent = ''; announce(`${pulseFeedback(signal)} ${spo2Status.textContent}`, responseAudio); responseAudio = null; } else if (responseAudio) { releaseAudio(responseAudio); responseAudio = null; } return null; }) : Promise.resolve(null);
+            if (!rgbFeatures) { announce(`${pulseFeedback(signal)} ${spo2Status.textContent}`, responseAudio); responseAudio = null; }
             const condition = card.querySelector('[data-condition]').value;
             const shared = card.querySelector('[data-share]').checked;
             void spo2Promise.then(value => post('/health/pulse-readings', {...signal, condition, shared,
@@ -197,22 +237,25 @@ export function mountCameraPulse({ post, onMeasured }) {
               onMeasured?.();
             }).catch(error => { if (measurement === signal) status.textContent = `Đo xong nhưng chưa lưu được: ${error.message}`; });
           }
-        } else if (Math.round(elapsed * 2) % 2 === 0) status.textContent = `Đang đọc tín hiệu mạch… ${Math.floor(elapsed)}/${TARGET_SECONDS} giây`;
+        } else if (elapsed < TARGET_SECONDS && Math.round(elapsed * 2) % 2 === 0) status.textContent = `Đang đọc tín hiệu mạch… ${Math.floor(elapsed)}/${TARGET_SECONDS} giây`;
       };
       session.frame = requestAnimationFrame(frame);
     } catch (error) {
       stream?.getTracks().forEach(track => track.stop());
       startButton.disabled = false; video.hidden = true; video.srcObject = null;
       status.textContent = error.name === 'NotAllowedError' ? 'Bạn chưa cho phép dùng camera.' : error.message || 'Không mở được camera.';
+      announce(status.textContent, responseAudio); responseAudio = null;
     }
   }
   startButton.onclick = () => void start();
   stopButton.onclick = () => stop();
+  readButton.onclick = () => { if (spokenResult) onResponse(spokenResult, { manual: true }); };
   explainButton.onclick = async () => {
     if (!measurement) return;
+    const audio = prepareSpeech();
     explainButton.disabled = true; status.textContent = 'Hiếu AI đang giải thích…';
-    try { const answer = await post('/health/camera-pulse/explain', measurement); result.textContent += '\n' + answer.message; status.textContent = 'Đã có lời giải thích.'; }
-    catch (error) { status.textContent = error.message; }
+    try { const answer = await post('/health/camera-pulse/explain', measurement); result.textContent += '\n' + answer.message; status.textContent = 'Đã có lời giải thích.'; announce(`${pulseFeedback(measurement)} ${spo2Status.textContent} ${answer.message}`, audio); }
+    catch (error) { status.textContent = error.message; announce(error.message, audio); }
     finally { explainButton.disabled = false; }
   };
   return card;

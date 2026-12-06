@@ -10,6 +10,15 @@ for (const bpm of [60, 72, 95, 120]) {
   assert.ok(Math.abs(analyzePulse(samples)?.bpm - bpm) <= 2, `Missed ${bpm} bpm`);
 }
 
+const slowFrames = Array.from({length: 201}, (_, i) => {
+  const t = i * 100;
+  const wave = Math.sin(2 * Math.PI * 72 * t / 60000);
+  return {t, r: 170 + 3 * wave, g: 80 + 2 * wave, b: 20};
+});
+assert.ok(Math.abs(analyzePulse(slowFrames)?.bpm - 72) <= 2, 'Missed pulse with 10 fps camera');
+const faintPulse = slowFrames.map(row => ({...row,r:170+(row.r-170)*.075,g:80+(row.g-80)*.075}));
+assert.ok(Math.abs(analyzePulse(faintPulse)?.bpm - 72) <= 2, 'Missed faint periodic pulse');
+
 const flat = Array.from({ length: 401 }, (_, i) => ({ t: i * 50, r: 170, g: 80, b: 20 }));
 assert.equal(analyzePulse(flat), null);
 

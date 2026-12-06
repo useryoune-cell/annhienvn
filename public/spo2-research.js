@@ -3,10 +3,10 @@
 const CHANNELS = ['r', 'g', 'b'];
 
 export function extractRgbFeatures(samples) {
-  if (!Array.isArray(samples) || samples.length < 220) return null;
+  if (!Array.isArray(samples) || samples.length < 120) return null;
   const end = samples.at(-1).t;
   const recent = samples.filter(sample => sample.t >= end - 16000);
-  if (recent.length < 220 || end - recent[0].t < 15000) return null;
+  if (recent.length < 120 || end - recent[0].t < 15000) return null;
   const values = Object.fromEntries(CHANNELS.map(channel => [channel, []]));
   let position = 0;
   for (let time = recent[0].t; time <= end; time += 40) {

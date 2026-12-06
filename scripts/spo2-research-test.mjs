@@ -9,6 +9,7 @@ for (let t = 0; t <= 20000; t += 50) {
 }
 const features = extractRgbFeatures(samples);
 assert.ok(features);
+assert.ok(extractRgbFeatures(samples.filter((_,index)=>index%2===0)), 'RGB extraction should accept a 10 fps camera');
 assert.ok(features.redAcDc > 0 && features.greenAcDc > 0);
 assert.ok(features.redGreenRatio > 0 && features.redGreenCorrelation > .9);
 assert.equal(features.blueAcDc, 0);
