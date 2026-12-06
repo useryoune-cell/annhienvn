@@ -68,3 +68,4 @@ body:is([data-page=meals],[data-page=companion],[data-page=medicine]) .app-foote
 
 .source-review{display:block;font-size:.65rem;color:#52645b;margin:.2rem 0 .6rem}
 .spo2-chart-wrap{margin-top:16px}.spo2-chart-wrap h4{margin:0 0 8px;color:#214e80;font-size:1rem}
+.spo2-research{background:#fff}.spo2-research h4{font-size:1rem;letter-spacing:.02em}.spo2-rgb-chart{margin:12px 0 10px}.spo2-rgb-chart svg{max-height:260px}

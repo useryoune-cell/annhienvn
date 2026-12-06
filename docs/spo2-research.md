@@ -3,7 +3,7 @@
 ## Đã triển khai
 
 - Camera lấy trung bình R, G, B trên vùng ngón tay theo thời gian. Trình duyệt lấy 16 giây cuối, nội suy 25 mẫu/giây, tách thành phần nền DC và dao động AC, rồi tính `AC/DC` cho từng kênh, tỉ số đỏ/xanh lá và độ tương quan hai tín hiệu. Tín hiệu quá ngắn, bão hòa, quá yếu hoặc không đồng bộ bị loại.
-- Sau lần đo mạch, người dùng thấy đặc trưng RGB, đồ thị ba kênh màu và **SpO₂ ước lượng chỉ bằng điện thoại** khi tín hiệu đủ rõ và nằm trong miền dữ liệu huấn luyện. Kết quả được ghi rõ là thử nghiệm cùng với sai số trên bộ dữ liệu nghiên cứu.
+- Sau lần đo mạch, người dùng thấy **đồ thị tín hiệu RGB ba kênh ngay dưới kết quả**, đặc trưng RGB và **SpO₂ ước lượng chỉ bằng điện thoại** khi tín hiệu đủ rõ và nằm trong miền dữ liệu huấn luyện. Các biểu đồ lịch sử dùng đường mảnh và lưới nhẹ cùng phong cách; kết quả có sai số trên bộ dữ liệu nghiên cứu.
 - Mỗi lần đo lưu nhịp mạch và SpO₂ ước lượng trong cùng một bản ghi. Sổ của thành viên hiển thị hai biểu đồ đường màu xanh dương. Nếu thành viên chọn chia sẻ, admin nhận cập nhật ngay khi đang mở ứng dụng và thấy hai chỉ số, lời giải thích, xu hướng cùng cả hai biểu đồ trên trang tổng quan.
 - `backend/spo2_calibration.py` huấn luyện mô hình hồi quy ridge có giám sát, tách tập kiểm định theo **người**, không theo từng lần đo. Dữ liệu của các mẫu điện thoại khác nhau không được gộp. Dự đoán ngoài khoảng đặc trưng đã huấn luyện bị từ chối.
 - Công cụ `scripts/train_spo2_research.py` dành cho dữ liệu nghiên cứu riêng và yêu cầu tối thiểu 100 cặp đo từ 10 người, gồm 20 mẫu đối chiếu dưới 95% trên cùng mẫu điện thoại.

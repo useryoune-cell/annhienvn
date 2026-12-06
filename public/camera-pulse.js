@@ -88,7 +88,7 @@ export function mountCameraPulse({ post, onMeasured }) {
       <section class="camera-result-panel" aria-label="Kết quả nhịp mạch"><h4>Nhịp mạch</h4><div class="camera-result-value"><strong data-bpm>—</strong><span>lần/phút</span></div><p class="camera-pulse-result" aria-live="polite"></p></section>
       <section class="camera-result-panel camera-result-spo2" aria-label="Ước lượng SpO₂ thử nghiệm"><h4>SpO₂ ước lượng</h4><div class="camera-result-value"><strong data-spo2-value>—</strong><span>%</span></div><p data-spo2-estimate role="status"></p><p class="tiny" data-spo2-uncertainty></p></section>
     </div>
-    <details class="spo2-research" data-research hidden><summary>Xem tín hiệu RGB của lần đo</summary><p data-rgb-status></p><p class="tiny">Biểu đồ cho thấy dao động ánh sáng của ba kênh màu. Mô hình thử nghiệm được huấn luyện từ dữ liệu công khai của Hoffman và cộng sự (2022), gồm 6 người.</p></details>
+    <section class="spo2-research" data-research hidden aria-label="Tín hiệu RGB của lần đo"><h4>Tín hiệu RGB · 16 giây</h4><p data-rgb-status></p><p class="tiny">Đường đỏ, xanh lá và xanh dương cho thấy dao động ánh sáng trong lúc đo. Mô hình dùng tín hiệu đỏ và xanh lá để ước lượng SpO₂.</p></section>
     <p class="tiny">Nếu đau ngực, khó thở nặng, choáng nhiều hoặc ngất, hãy tìm cấp cứu bất kể số đo. Khung hình được xử lý trên thiết bị, không tải video lên máy chủ. Số đo được lưu vào sổ nhịp mạch; chỉ số đo và cách xưng hô được gửi cho SkyTruong khi bạn bấm “Giải thích”.</p>`;
   const video = card.querySelector('video'), status = card.querySelector('[role=status]'), result = card.querySelector('.camera-pulse-result');
   const results = card.querySelector('[data-results]'), bpmValue = card.querySelector('[data-bpm]');
@@ -98,7 +98,7 @@ export function mountCameraPulse({ post, onMeasured }) {
   const research = card.querySelector('[data-research]');
   const rgbChart = document.createElement('div');
   rgbChart.className = 'spo2-rgb-chart';
-  research.append(rgbChart);
+  research.insertBefore(rgbChart,research.querySelector('[data-rgb-status]'));
   const canvas = document.createElement('canvas'); canvas.width = canvas.height = 32;
   const context = canvas.getContext('2d', { willReadFrequently: true });
   let measurement = null;

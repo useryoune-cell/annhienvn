@@ -35,25 +35,24 @@ export function pulseChart(readings, title = 'Biểu đồ nhịp mạch') {
   const upper = Math.min(190, Math.ceil((Math.max(105, ...all) + 5) / 10) * 10);
   const x = index => left + (points.length === 1 ? (right - left) / 2 : index * (right - left) / (points.length - 1));
   const y = value => 218 - (value - lower) * 174 / (upper - lower);
-  add('rect', { x: left, y: y(100), width: right - left, height: y(60) - y(100), fill: '#eff6ff', rx: 5 });
   for (let tick = Math.ceil(lower / 10) * 10; tick <= upper; tick += 10) {
     const major = tick % 20 === 0 || tick === 60 || tick === 100;
-    add('line', { x1: left, x2: right, y1: y(tick), y2: y(tick), stroke: major ? '#adc5e5' : '#cedff2', 'stroke-width': major ? 1.5 : 1.1, 'stroke-dasharray': major ? 'none' : '3 4' });
+    add('line', { x1: left, x2: right, y1: y(tick), y2: y(tick), stroke: '#dce7f5', 'stroke-width': 1, 'stroke-dasharray': '3 4' });
     if (major) add('text', { x: left - 12, y: y(tick) + 5, 'text-anchor': 'end', fill: '#536987', 'font-size': 14 }, String(tick));
   }
   const guides = [...new Set([0, Math.floor((points.length - 1) / 2), points.length - 1])];
   guides.forEach(index => add('line', { x1: x(index), x2: x(index), y1: 44, y2: 218, stroke: '#d6e3f4', 'stroke-width': 1, 'stroke-dasharray': '4 5' }));
   add('line', { x1: left, x2: right, y1: 218, y2: 218, stroke: '#a8bddb', 'stroke-width': 1.5 });
-  if (points.length > 1) add('polyline', { points: points.map((row, index) => `${x(index)},${y(row.bpm)}`).join(' '), fill: 'none', stroke: '#1769d2', 'stroke-width': 3.5, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
+  if (points.length > 1) add('polyline', { points: points.map((row, index) => `${x(index)},${y(row.bpm)}`).join(' '), fill: 'none', stroke: '#1769d2', 'stroke-width': 1.8, 'stroke-linecap': 'round', 'stroke-linejoin': 'round' });
   points.forEach((row, index) => {
-    const dot = add('circle', { cx: x(index), cy: y(row.bpm), r: 6, fill: '#1769d2', stroke: '#fff', 'stroke-width': 2 });
+    const dot = add('circle', { cx: x(index), cy: y(row.bpm), r: 4, fill: '#1769d2', stroke: '#fff', 'stroke-width': 1.5 });
     const tip = document.createElementNS(ns, 'title');
     tip.textContent = `${dateLabel(row.created)}: ${row.bpm} lần/phút`;
     dot.append(tip);
   });
   guides.forEach(index => add('text', { x: x(index), y: 252, 'text-anchor': index === 0 && points.length > 1 ? 'start' : index === points.length - 1 && points.length > 1 ? 'end' : 'middle', fill: '#536987', 'font-size': 13 }, new Date(points[index].created).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })));
   wrap.append(svg);
-  wrap.append(node('p', 'Vùng xanh: 60–100 lần/phút, khoảng nhịp nghỉ thường gặp ở người lớn. Mỗi chấm là một lần đo; đường nối chỉ giúp nhìn xu hướng.', 'tiny'));
+  wrap.append(node('p', 'Mỗi chấm là một lần đo. Mốc 60–100 lần/phút là khoảng nhịp nghỉ thường gặp; đường mảnh cho thấy diễn biến.', 'tiny'));
   return wrap;
 }
 
@@ -76,17 +75,16 @@ export function spo2Chart(readings, title = 'Biểu đồ SpO₂ ước lượng
   };
   const x = index => left + (points.length === 1 ? (right - left) / 2 : index * (right - left) / (points.length - 1));
   const y = value => 218 - (value - 70) * 174 / 30;
-  add('rect', {x:left,y:y(100),width:right-left,height:y(95)-y(100),fill:'#eff6ff',rx:5});
   for (let tick = 70; tick <= 100; tick += 5) {
-    add('line', {x1:left,x2:right,y1:y(tick),y2:y(tick),stroke:tick%10===0?'#adc5e5':'#cedff2','stroke-width':tick%10===0?1.5:1.1,'stroke-dasharray':tick%10===0?'none':'3 4'});
+    add('line', {x1:left,x2:right,y1:y(tick),y2:y(tick),stroke:'#dce7f5','stroke-width':1,'stroke-dasharray':'3 4'});
     add('text', {x:left-12,y:y(tick)+5,'text-anchor':'end',fill:'#536987','font-size':14},String(tick));
   }
   const guides = [...new Set([0, Math.floor((points.length - 1) / 2), points.length - 1])];
   guides.forEach(index => add('line', {x1:x(index),x2:x(index),y1:44,y2:218,stroke:'#d6e3f4','stroke-width':1,'stroke-dasharray':'4 5'}));
-  if (points.length > 1) add('polyline', {points:points.map((row,index)=>`${x(index)},${y(row.spo2_percent)}`).join(' '),fill:'none',stroke:'#1769d2','stroke-width':3.5,'stroke-linecap':'round','stroke-linejoin':'round'});
-  points.forEach((row,index)=>{const dot=add('circle',{cx:x(index),cy:y(row.spo2_percent),r:6,fill:'#1769d2',stroke:'#fff','stroke-width':2});const tip=document.createElementNS(ns,'title');tip.textContent=`${dateLabel(row.created)}: SpO₂ ước lượng ${row.spo2_percent}%`;dot.append(tip);});
+  if (points.length > 1) add('polyline', {points:points.map((row,index)=>`${x(index)},${y(row.spo2_percent)}`).join(' '),fill:'none',stroke:'#1769d2','stroke-width':1.8,'stroke-linecap':'round','stroke-linejoin':'round'});
+  points.forEach((row,index)=>{const dot=add('circle',{cx:x(index),cy:y(row.spo2_percent),r:4,fill:'#1769d2',stroke:'#fff','stroke-width':1.5});const tip=document.createElementNS(ns,'title');tip.textContent=`${dateLabel(row.created)}: SpO₂ ước lượng ${row.spo2_percent}%`;dot.append(tip);});
   guides.forEach(index => add('text',{x:x(index),y:252,'text-anchor':index===0&&points.length>1?'start':index===points.length-1&&points.length>1?'end':'middle',fill:'#536987','font-size':13},new Date(points[index].created).toLocaleDateString('vi-VN',{day:'2-digit',month:'2-digit'})));
-  wrap.append(svg,node('p','Vùng xanh: 95–100%. Mỗi chấm là một lần đo SpO₂ ước lượng; đường nối giúp xem diễn biến.','tiny'));
+  wrap.append(svg,node('p','Mỗi chấm là một lần đo SpO₂ ước lượng. Mốc 95–100% là khoảng thường gặp khi nghỉ; đường mảnh cho thấy diễn biến.','tiny'));
   return wrap;
 }
 
