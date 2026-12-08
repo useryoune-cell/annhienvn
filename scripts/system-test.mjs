@@ -93,8 +93,8 @@ try {
    }
   }
   await page.setViewportSize({ width: 390, height: 844 }); await page.goto(base + '/?test=' + Date.now() + '#companion'); await page.locator('#app-shell').waitFor({ state: 'visible' }); await page.locator('#font-size').click(); assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true); await page.locator('#font-size').click();
-  assert.equal(await page.locator('#chat-prompts .prompt-chip').count(),0);
-  await page.locator('.mobile-nav [data-page=history]').click(); await page.locator('[data-filter=medicine]').click();
+  assert.ok(await page.locator('#chat-prompts .prompt-chip').count()>0);
+  await page.goto(base+'/#family'); await page.locator('#family-tabs [data-family-tab=people]').click(); await page.locator('#family-contacts [data-open=history]').click(); await page.locator('[data-filter=medicine]').click();
   assert.ok(await page.locator('.history-card').count());
   await page.locator('.install-trigger').first().evaluate(button => button.click()); assert.equal(await page.locator('#install-dialog').isVisible(), true); await page.locator('#close-install').click();
   assert.deepEqual(errors, []);

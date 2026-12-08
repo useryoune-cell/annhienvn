@@ -3,6 +3,7 @@ import unicodedata
 
 ADDRESS_SELF = {
     'ông': 'cháu', 'bà': 'cháu', 'bác': 'cháu', 'cô': 'cháu', 'chú': 'cháu',
+    'bố': 'con', 'mẹ': 'con',
     'anh': 'em', 'chị': 'em', 'em': 'mình', 'bạn': 'mình',
 }
 

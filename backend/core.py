@@ -119,6 +119,12 @@ class Database:
         CREATE INDEX IF NOT EXISTS pulse_alerts_family_created ON pulse_alerts(family_id,created DESC);
         CREATE TABLE IF NOT EXISTS spo2_research_samples(id TEXT PRIMARY KEY, family_id TEXT NOT NULL REFERENCES families(id), member_id TEXT NOT NULL REFERENCES members(id), device TEXT NOT NULL, reference_spo2 INTEGER NOT NULL, features TEXT NOT NULL, created TEXT NOT NULL);
         CREATE INDEX IF NOT EXISTS spo2_research_member_created ON spo2_research_samples(member_id,created DESC);
+        CREATE TABLE IF NOT EXISTS community_posts(id TEXT PRIMARY KEY, family_id TEXT NOT NULL REFERENCES families(id), member_id TEXT NOT NULL REFERENCES members(id), thread_id TEXT NOT NULL REFERENCES threads(id) ON DELETE CASCADE, message_id TEXT NOT NULL REFERENCES messages(id) ON DELETE CASCADE, text TEXT NOT NULL, image_id TEXT REFERENCES files(id) ON DELETE SET NULL, created TEXT NOT NULL, audio_id TEXT REFERENCES files(id) ON DELETE SET NULL);
+        CREATE INDEX IF NOT EXISTS community_posts_family_created ON community_posts(family_id,created DESC);
+        CREATE UNIQUE INDEX IF NOT EXISTS community_posts_message ON community_posts(message_id);
+        CREATE TABLE IF NOT EXISTS community_hearts(post_id TEXT NOT NULL REFERENCES community_posts(id) ON DELETE CASCADE, member_id TEXT NOT NULL REFERENCES members(id), created TEXT NOT NULL, PRIMARY KEY(post_id,member_id));
+        CREATE TABLE IF NOT EXISTS community_views(post_id TEXT NOT NULL REFERENCES community_posts(id) ON DELETE CASCADE, member_id TEXT NOT NULL REFERENCES members(id), created TEXT NOT NULL, PRIMARY KEY(post_id,member_id));
+        CREATE TABLE IF NOT EXISTS emergency_contacts(family_id TEXT NOT NULL REFERENCES families(id), member_id TEXT NOT NULL REFERENCES members(id), phone TEXT NOT NULL, priority INTEGER NOT NULL CHECK(priority IN (1,2)), PRIMARY KEY(family_id,member_id), UNIQUE(family_id,priority));
         ''')
         columns = {row['name'] for row in self.all('PRAGMA table_info(audio_observations)')}
         if 'cough_count' not in columns:
@@ -132,6 +138,9 @@ class Database:
             self.run('ALTER TABLE pulse_readings ADD COLUMN spo2_percent INTEGER')
         if 'spo2_mae' not in columns:
             self.run('ALTER TABLE pulse_readings ADD COLUMN spo2_mae REAL')
+        columns = {row['name'] for row in self.all('PRAGMA table_info(community_posts)')}
+        if 'audio_id' not in columns:
+            self.run('ALTER TABLE community_posts ADD COLUMN audio_id TEXT REFERENCES files(id) ON DELETE SET NULL')
 
 
 class Limiter:

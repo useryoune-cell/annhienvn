@@ -12,7 +12,7 @@ from .core import ROOT, caregiver, fail, json_response, now, uid, visible
 from .persona import speaking_context
 
 PROMPTS = json.loads((ROOT / 'backend' / 'prompts.json').read_text(encoding='utf-8'))
-MODES = {'meals', 'companion', 'medicine'}
+MODES = {'meals', 'companion', 'medicine', 'community'}
 OFFICIAL_SOURCES = {
     'medlineplus.gov': 'MedlinePlus · Thư viện Y khoa Hoa Kỳ',
     'dailymed.nlm.nih.gov': 'DailyMed · nhãn thuốc',
@@ -151,8 +151,8 @@ class Care:
                 fail(400, 'Chức năng không hợp lệ.')
             if 'shared' in data and type(data['shared']) is not bool:
                 fail(400, 'Lựa chọn chia sẻ không hợp lệ.')
-            titles = {'meals': 'Bữa ăn mới', 'companion': 'Một cuộc trò chuyện mới', 'medicine': 'Tra cứu mới'}
-            item = dict(id=uid(), mode=mode, title=titles[mode], created=now(), family_id=member['family_id'], member_id=member['id'], shared=int(data.get('shared', mode != 'companion')))
+            titles = {'meals': 'Bữa ăn mới', 'companion': 'Một cuộc trò chuyện mới', 'medicine': 'Tra cứu mới', 'community': 'Thiệp mới'}
+            item = dict(id=uid(), mode=mode, title=titles[mode], created=now(), family_id=member['family_id'], member_id=member['id'], shared=int(data.get('shared', mode in ('meals', 'medicine'))))
             db.run('INSERT INTO threads(id,mode,title,created,family_id,member_id,shared) VALUES (?,?,?,?,?,?,?)', tuple(item.values()))
             return json_response({**item, 'member_name': member['name'], 'editable': True}, 201)
 

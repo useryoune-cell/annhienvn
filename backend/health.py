@@ -26,7 +26,7 @@ def valid_day(value):
 
 
 def pulse_trend(readings):
-    resting = [row for row in readings if row['condition'] == 'rest' and row['quality'] >= 0.30]
+    resting = [row for row in readings if row['condition'] == 'rest' and row['quality'] >= 0.65]
     if len(resting) < 3:
         return {'kind': 'insufficient', 'message': 'Cần ít nhất 3 lần đo lúc nghỉ có tín hiệu rõ để nhận xét xu hướng.'}
     recent = resting[:3]
@@ -101,19 +101,21 @@ def install(app, db, care, limiter):
         spo2_percent, spo2_mae = data.get('spo2Percent'), data.get('spo2Mae')
         if (type(bpm) is not int or not 40 <= bpm <= 190 or type(quality) not in (int, float)
                 or not math.isfinite(quality) or not 0 <= quality <= 1 or type(seconds) not in (int, float)
-                or not 15 <= seconds <= 30 or condition not in ('rest', 'activity') or type(shared) is not bool
+                or not 15 <= seconds <= 36 or condition not in ('rest', 'activity') or type(shared) is not bool
                 or (spo2_percent is not None and (type(spo2_percent) is not int or not 70 <= spo2_percent <= 100))
                 or (spo2_percent is None) != (spo2_mae is None)
                 or (spo2_mae is not None and (type(spo2_mae) not in (int, float) or not math.isfinite(spo2_mae) or not 0 < spo2_mae <= 20))):
             fail(400, 'Kết quả đo mạch chưa hợp lệ.')
+        if quality < .65:
+            fail(422, 'Tín hiệu dưới 65%. Hãy giữ ngón tay nhẹ và yên, rồi đo lại.')
         row = dict(id=uid(), family_id=member['family_id'], member_id=member['id'], bpm=bpm,
                    quality=quality, seconds=round(seconds), condition=condition, shared=int(shared), created=now(),
                    spo2_percent=spo2_percent, spo2_mae=spo2_mae)
         with db.transaction():
             db.run('''INSERT INTO pulse_readings(id,family_id,member_id,bpm,quality,seconds,condition,shared,created,spo2_percent,spo2_mae)
                       VALUES (?,?,?,?,?,?,?,?,?,?,?)''', tuple(row.values()))
-            if shared and condition == 'rest' and quality >= .30:
-                recent = db.all("SELECT * FROM pulse_readings WHERE family_id=? AND member_id=? AND shared=1 AND condition='rest' AND quality>=0.30 ORDER BY created DESC,id DESC LIMIT 3",
+            if shared and condition == 'rest':
+                recent = db.all("SELECT * FROM pulse_readings WHERE family_id=? AND member_id=? AND shared=1 AND condition='rest' AND quality>=0.65 ORDER BY created DESC,id DESC LIMIT 3",
                                 (member['family_id'], member['id']))
                 trend = pulse_trend(recent)
                 if trend['kind'] in ('repeated_low', 'repeated_high'):
@@ -128,7 +130,7 @@ def install(app, db, care, limiter):
     @app.get('/api/health/pulse-readings/mine')
     async def my_pulse_readings(request: Request):
         member = request.state.member
-        rows = db.all('SELECT * FROM pulse_readings WHERE family_id=? AND member_id=? ORDER BY created DESC,id DESC LIMIT 100',
+        rows = db.all('SELECT * FROM pulse_readings WHERE family_id=? AND member_id=? AND quality>=0.65 ORDER BY created DESC,id DESC LIMIT 100',
                       (member['family_id'], member['id']))
         return {'readings': rows, 'trend': pulse_trend(rows)}
 
@@ -136,10 +138,10 @@ def install(app, db, care, limiter):
     async def shared_pulse_reading(reading_id: str, request: Request):
         member = request.state.member
         if not caregiver(member):
-            fail(403, 'Chỉ chủ gia đình và admin được xem lần đo đã chia sẻ.')
+            fail(403, 'Chỉ người quản lý gia đình được xem lần đo đã chia sẻ.')
         row = db.one('''SELECT p.*,m.name AS member_name FROM pulse_readings p
                         JOIN members m ON m.id=p.member_id WHERE p.id=? AND p.family_id=?
-                        AND (p.shared=1 OR p.member_id=?) AND m.status='active' ''',
+                        AND p.quality>=0.65 AND (p.shared=1 OR p.member_id=?) AND m.status='active' ''',
                      (reading_id, member['family_id'], member['id']))
         if not row:
             fail(404, 'Không tìm thấy lần đo được chia sẻ.')
@@ -159,7 +161,7 @@ def install(app, db, care, limiter):
                 db.run('DELETE FROM pulse_alerts WHERE family_id=? AND member_id=?', (member['family_id'], member['id']))
         return {'ok': True}
 
-    async def run_audio_assessment(job_id, raw, family_id, member_id):
+    async def run_audio_assessment(job_id, raw, family_id, member_id, share_with_family):
         try:
             sample_seconds = max(1, round(len(raw) / 48000))
             key = os.getenv('SKYTRUONG_AUDIO_ANALYSIS_API_KEY') or os.getenv('SKYTRUONG_VOICE_API_KEY') or os.getenv('SKYTRUONG_API_KEY')
@@ -168,13 +170,13 @@ def install(app, db, care, limiter):
             detail = acoustic_detail(raw, result)
             flags = [label for label in LABELS if result[label] == 'possible']
             recorded = result['quality'] == 'clear'
-            if recorded:
+            if recorded and share_with_family:
                 db.run('INSERT INTO audio_observations (id,family_id,member_id,date,flags,evidence,quality,created,cough_count,sample_seconds,detail) VALUES (?,?,?,?,?,?,?,?,?,?,?)',
                        (uid(), family_id, member_id, today(), json.dumps(flags),
                         'Phân tích âm thanh từ đoạn Voice gần nhất.', result['quality'], now(),
                         result.get('cough_count'), sample_seconds, json.dumps(detail)))
             result['detail'] = detail
-            jobs[job_id].update(status='done', result=result, sharedWithAdmin=recorded)
+            jobs[job_id].update(status='done', result=result, sharedWithAdmin=recorded and share_with_family)
         except Exception:
             jobs[job_id].update(status='error', error='SkyTruong chưa phân tích được đoạn âm thanh.')
         finally:
@@ -187,7 +189,9 @@ def install(app, db, care, limiter):
         data, member = request.state.payload, request.state.member
         thread = care.thread(member, data.get('threadId'), True)
         encoded = data.get('audio')
-        if thread['mode'] != 'companion' or data.get('consent') is not True or not isinstance(encoded, str) or len(encoded) > 4_000_000:
+        share_with_family = data.get('shareWithFamily', False)
+        if (thread['mode'] != 'companion' or data.get('consent') is not True or type(share_with_family) is not bool
+                or not isinstance(encoded, str) or len(encoded) > 4_000_000):
             fail(400, 'Đoạn âm thanh hoặc sự đồng ý chưa hợp lệ.')
         try:
             raw = base64.b64decode(encoded, validate=True)
@@ -204,7 +208,7 @@ def install(app, db, care, limiter):
         jobs[job_id] = {'family_id': member['family_id'], 'member_id': member['id'],
                         'created': time.monotonic(), 'status': 'queued'}
         running.add(job_id)
-        task = asyncio.create_task(run_audio_assessment(job_id, raw, member['family_id'], member['id']))
+        task = asyncio.create_task(run_audio_assessment(job_id, raw, member['family_id'], member['id'], share_with_family))
         background_tasks.add(task)
         task.add_done_callback(background_tasks.discard)
         return json_response({'jobId': job_id, 'status': 'queued', 'audioStored': False}, 202)
@@ -248,8 +252,10 @@ def install(app, db, care, limiter):
         limiter.check(request, 'camera_pulse_ai', 5, 60)
         data = request.state.payload
         bpm, quality, seconds = data.get('bpm'), data.get('quality'), data.get('seconds')
-        if type(bpm) is not int or not 40 <= bpm <= 190 or type(quality) not in (int, float) or not math.isfinite(quality) or not 0 <= quality <= 1 or type(seconds) not in (int, float) or not 15 <= seconds <= 30:
+        if type(bpm) is not int or not 40 <= bpm <= 190 or type(quality) not in (int, float) or not math.isfinite(quality) or not 0 <= quality <= 1 or type(seconds) not in (int, float) or not 15 <= seconds <= 36:
             fail(400, 'Kết quả đo mạch chưa hợp lệ.')
+        if quality < .65:
+            fail(422, 'Tín hiệu dưới 65%. Hãy đo lại để nhận kết quả rõ hơn.')
         address = address_for(request.state.member)
         if 60 <= bpm <= 100:
             assessment = f'{bpm} lần/phút nằm trong khoảng nhịp nghỉ thường gặp ở người lớn (60–100) nếu đo sau khi ngồi nghỉ ít nhất 5 phút. Nếu không có triệu chứng, không cần đi khám riêng chỉ vì số đo này.'
@@ -327,7 +333,7 @@ def install(app, db, care, limiter):
         observations = db.all("SELECT a.*,m.name AS member_name FROM audio_observations a JOIN members m ON m.id=a.member_id WHERE a.family_id=? AND m.status='active' AND a.date BETWEEN ? AND ? ORDER BY a.created DESC LIMIT 100", (member['family_id'], start, end))
         cough_diary = db.all("SELECT a.member_id,a.date,COUNT(*) AS sessions,SUM(a.cough_count) AS cough_count,SUM(CASE WHEN a.cough_count IS NOT NULL THEN a.sample_seconds ELSE 0 END) AS observed_seconds FROM audio_observations a JOIN members m ON m.id=a.member_id WHERE a.family_id=? AND m.status='active' AND a.date BETWEEN ? AND ? AND a.cough_count IS NOT NULL GROUP BY a.member_id,a.date ORDER BY a.date,a.member_id", (member['family_id'], start, end))
         cough_sessions = db.all("SELECT a.member_id,a.date,a.created,a.cough_count,a.sample_seconds FROM audio_observations a JOIN members m ON m.id=a.member_id WHERE a.family_id=? AND m.status='active' AND a.date BETWEEN ? AND ? AND a.cough_count IS NOT NULL ORDER BY a.created DESC LIMIT 500", (member['family_id'], start, end))
-        pulse_rows = db.all("SELECT p.*,m.name AS member_name FROM pulse_readings p JOIN members m ON m.id=p.member_id WHERE p.family_id=? AND (p.member_id=? OR p.shared=1) AND m.status='active' AND substr(p.created,1,10) BETWEEN ? AND ? ORDER BY p.created DESC,p.id DESC LIMIT 500",
+        pulse_rows = db.all("SELECT p.*,m.name AS member_name FROM pulse_readings p JOIN members m ON m.id=p.member_id WHERE p.family_id=? AND (p.member_id=? OR p.shared=1) AND p.quality>=0.65 AND m.status='active' AND substr(p.created,1,10) BETWEEN ? AND ? ORDER BY p.created DESC,p.id DESC LIMIT 500",
                             (member['family_id'], member['id'], start, end))
         pulse_rows = [r for r in pulse_rows if r['member_id'] in ids]
         pulse_trends = [dict(member_id=m['id'], name=m['name'], **pulse_trend([r for r in pulse_rows if r['member_id'] == m['id']])) for m in selected]

@@ -44,11 +44,34 @@ function channelPulse(samples, channel) {
     powers.set(bin, power); total += power;
     if (power > best.power) best = { power, bin };
   }
-  if (!total || best.power / total < .24) return { reason: 'irregular' };
+  const spectralQuality = total ? best.power / total : 0;
+  if (spectralQuality < .18) return { reason: 'irregular', strength, spectralQuality };
   const left = powers.get(best.bin - 1) || 0, right = powers.get(best.bin + 1) || 0;
   const denominator = left - 2 * best.power + right;
   const adjustment = denominator ? Math.max(-.5, Math.min(.5, .5 * (left - right) / denominator)) : 0;
-  return { bpm: (best.bin + adjustment) * 1500 / n, quality: best.power / total };
+  const frequencyBpm = (best.bin + adjustment) * 1500 / n;
+  const correlations = new Map();
+  let strongest = { lag: 0, value: 0 };
+  const expectedLag = 1500 / frequencyBpm;
+  for (let lag = Math.max(8, Math.floor(expectedLag - 3)); lag <= Math.min(38, Math.ceil(expectedLag + 3)); lag++) {
+    let sum = 0, energyA = 0, energyB = 0;
+    for (let i = lag; i < n; i++) {
+      sum += signal[i] * signal[i - lag];
+      energyA += signal[i] ** 2;
+      energyB += signal[i - lag] ** 2;
+    }
+    const value = sum / Math.sqrt(energyA * energyB || 1);
+    correlations.set(lag, value);
+    if (value > strongest.value) strongest = { lag, value };
+  }
+  if (strongest.value < .2) return { reason: 'irregular', strength, spectralQuality, periodicity: strongest.value };
+  const before = correlations.get(strongest.lag - 1) ?? strongest.value;
+  const after = correlations.get(strongest.lag + 1) ?? strongest.value;
+  const curve = before - 2 * strongest.value + after;
+  const offset = curve ? Math.max(-.5, Math.min(.5, .5 * (before - after) / curve)) : 0;
+  const periodBpm = 1500 / (strongest.lag + offset);
+  if (Math.abs(frequencyBpm - periodBpm) > 12) return { reason: 'irregular', strength, spectralQuality, periodicity: strongest.value };
+  return { bpm: (frequencyBpm + periodBpm) / 2, quality: (spectralQuality + strongest.value) / 2, strength, spectralQuality, periodicity: strongest.value };
 }
 
 function pulseAnalysis(samples) {
@@ -70,17 +93,29 @@ export function analyzePulse(samples) {
   return pulseAnalysis(samples).signal;
 }
 
+function cameraDiagnostics(samples) {
+  if (samples.length < 2) return 'Camera chưa thu được mẫu màu.';
+  const end = samples.at(-1).t;
+  const recent = samples.filter(sample => sample.t >= end - 16000);
+  const duration = (recent.at(-1).t - recent[0].t) / 1000;
+  const fps = duration > 0 ? Math.round((recent.length - 1) / duration) : 0;
+  const average = channel => Math.round(recent.reduce((sum, sample) => sum + sample[channel], 0) / recent.length);
+  const range = channel => Math.round(Math.max(...recent.map(sample => sample[channel])) - Math.min(...recent.map(sample => sample[channel])));
+  return `Camera ${fps} khung/giây; màu đỏ ${average('r')}/255, xanh lá ${average('g')}/255; dao động đỏ ${range('r')}, xanh lá ${range('g')}.`;
+}
+
 const pulseHint = {
   samples: 'Camera lấy quá ít khung hình. Giữ màn hình sáng và không chuyển ứng dụng.',
   flat: 'Màu gần như không dao động. Đặt ngón tay nhẹ hơn, che kín camera và flash.',
   unstable: 'Ánh sáng thay đổi quá mạnh. Giữ ngón tay và điện thoại yên.',
   irregular: 'Chưa thấy nhịp lặp lại rõ. Đặt ngón tay nhẹ, che kín camera và flash rồi giữ yên.',
   mismatch: 'Hai kênh màu cho nhịp khác nhau. Giữ ngón tay ổn định, không ấn mạnh.',
-  range: 'Nhịp tín hiệu nằm ngoài khoảng app hỗ trợ. Hãy đo lại sau khi nghỉ.'
+  range: 'Nhịp tín hiệu nằm ngoài khoảng app hỗ trợ. Hãy đo lại sau khi nghỉ.',
+  saturated: 'Ảnh quá sáng và mất chi tiết màu. Đặt ngón tay nhẹ hơn hoặc dịch ngón tay một chút.'
 };
 
 export function pulseFeedback({ bpm, quality }) {
-  const clarity = quality >= .45 ? 'Tín hiệu khá rõ.' : 'Tín hiệu vừa đủ rõ.';
+  const clarity = quality >= .65 ? 'Tín hiệu đạt mức lưu vào Sổ nhịp mạch.' : 'Tín hiệu chưa đạt mức lưu.';
   const meaning = bpm >= 60 && bpm <= 100
     ? 'Nếu đo lúc ngồi nghỉ, số này nằm trong khoảng nhịp nghỉ thường gặp ở người lớn (60–100 lần/phút). Nếu không có triệu chứng, không cần đi khám riêng chỉ vì số đo này.'
     : `Nếu đo lúc ngồi nghỉ, số này ${bpm < 60 ? 'thấp hơn' : 'cao hơn'} khoảng thường gặp ở người lớn (60–100 lần/phút). Hãy nghỉ 5–10 phút rồi đo lại; nếu vẫn như vậy nhiều lần, trao đổi với nhân viên y tế.`;
@@ -97,26 +132,31 @@ export function mountCameraPulse({ post, onMeasured, onResponse = () => {}, prep
   stopCameraPulse();
   const card = document.createElement('section');
   card.className = 'panel health-card camera-pulse';
-  card.innerHTML = `<h3>📷 Đo nhịp mạch và SpO₂ thử nghiệm</h3>
+  card.innerHTML = `<h3>📷 Đo nhịp mạch và SpO₂</h3>
     <p class="muted">Trên điện thoại có flash: đặt nhẹ đầu ngón tay che kín camera sau và đèn flash, giữ yên khoảng 20 giây. Dừng nếu ngón tay thấy nóng.</p>
+    <img class="finger-guide" src="/illustrations/pulse-finger.svg" alt="Đầu ngón tay đặt nhẹ che camera sau và đèn flash của điện thoại">
     <p class="tiny">Đo khi đã ngồi nghỉ ít nhất 5 phút để so sánh nhịp mạch. Cùng một lần đo sẽ trả nhịp mạch và SpO₂ ước lượng từ tín hiệu màu.</p>
-    <div class="pulse-options"><label>Điều kiện đo<select data-condition><option value="rest">Đã ngồi nghỉ ít nhất 5 phút</option><option value="activity">Sau khi vận động</option></select></label><label class="consent"><input type="checkbox" data-share><span>Chia sẻ lần đo này với chủ gia đình và admin</span></label></div>
+    <div class="pulse-options"><fieldset class="pulse-condition"><legend>Điều kiện đo</legend><button type="button" data-pulse-condition="rest" aria-pressed="true">Đang ngồi nghỉ ≥ 5 phút</button><button type="button" data-pulse-condition="activity" aria-pressed="false">Sau vận động</button></fieldset><label class="consent"><input type="checkbox" data-share><span>Chia sẻ lần đo này với người quản lý gia đình</span></label></div>
     <video playsinline muted autoplay hidden aria-label="Hình camera trong lúc đo"></video>
     <p class="camera-pulse-status" role="status">Sẵn sàng. Camera chỉ bật khi bạn bấm bắt đầu.</p>
+    <p class="tiny" data-camera-diagnostics hidden></p>
     <div class="camera-pulse-actions"><button class="button primary" type="button" data-start>Bắt đầu đo</button><button class="button secondary" type="button" data-stop hidden>Dừng</button><button class="button secondary" type="button" data-explain hidden>Nhờ Hiếu AI giải thích</button><button class="button secondary" type="button" data-read-result hidden>🔊 Nghe lại kết quả</button></div>
     <div class="camera-result-grid" data-results hidden>
       <section class="camera-result-panel" aria-label="Kết quả nhịp mạch"><h4>Nhịp mạch</h4><div class="camera-result-value"><strong data-bpm>—</strong><span>lần/phút</span></div><p class="camera-pulse-result" aria-live="polite"></p></section>
       <section class="camera-result-panel camera-result-spo2" aria-label="Ước lượng SpO₂ thử nghiệm"><h4>SpO₂ ước lượng</h4><div class="camera-result-value"><strong data-spo2-value>—</strong><span>%</span></div><p data-spo2-estimate role="status"></p><p class="tiny" data-spo2-uncertainty></p></section>
     </div>
     <section class="spo2-research" data-research hidden aria-label="Tín hiệu RGB của lần đo"><h4>Tín hiệu RGB · 16 giây</h4><p data-rgb-status></p><p class="tiny">Đường đỏ, xanh lá và xanh dương cho thấy dao động ánh sáng trong lúc đo. Mô hình dùng tín hiệu đỏ và xanh lá để ước lượng SpO₂.</p></section>
-    <p class="tiny">Nếu đau ngực, khó thở nặng, choáng nhiều hoặc ngất, hãy tìm cấp cứu bất kể số đo. Khung hình được xử lý trên thiết bị, không tải video lên máy chủ. Số đo được lưu vào sổ nhịp mạch; chỉ số đo và cách xưng hô được gửi cho SkyTruong khi bạn bấm “Giải thích”.</p>`;
+    <p class="tiny">Nếu đau ngực, khó thở nặng, choáng nhiều hoặc ngất, hãy tìm cấp cứu bất kể số đo. Khung hình được xử lý trên thiết bị, không tải video lên máy chủ. Số đo được lưu vào sổ nhịp mạch; chỉ số đo và cách xưng hô được gửi cho dịch vụ AI khi bạn bấm “Giải thích”.</p>`;
   const video = card.querySelector('video'), status = card.querySelector('[role=status]'), result = card.querySelector('.camera-pulse-result');
+  const diagnostics = card.querySelector('[data-camera-diagnostics]');
   const results = card.querySelector('[data-results]'), bpmValue = card.querySelector('[data-bpm]');
   const spo2Value = card.querySelector('[data-spo2-value]'), spo2Status = card.querySelector('[data-spo2-estimate]');
   const spo2Uncertainty = card.querySelector('[data-spo2-uncertainty]');
   const startButton = card.querySelector('[data-start]'), stopButton = card.querySelector('[data-stop]'), explainButton = card.querySelector('[data-explain]');
   const readButton = card.querySelector('[data-read-result]');
   const research = card.querySelector('[data-research]');
+  let selectedCondition = 'rest';
+  card.querySelectorAll('[data-pulse-condition]').forEach(button=>button.onclick=()=>{selectedCondition=button.dataset.pulseCondition;card.querySelectorAll('[data-pulse-condition]').forEach(option=>option.setAttribute('aria-pressed',String(option===button)));});
   const rgbChart = document.createElement('div');
   rgbChart.className = 'spo2-rgb-chart';
   research.insertBefore(rgbChart,research.querySelector('[data-rgb-status]'));
@@ -149,7 +189,7 @@ export function mountCameraPulse({ post, onMeasured, onResponse = () => {}, prep
       status.textContent = 'Thiết bị hoặc trình duyệt chưa hỗ trợ đo bằng camera trên HTTPS.'; return;
     }
     responseAudio = prepareSpeech();
-    startButton.disabled = true; explainButton.hidden = true; readButton.hidden = true; spokenResult = ''; measurement = null; rgbFeatures = null; result.textContent = ''; spo2Status.textContent = ''; spo2Uncertainty.textContent = ''; results.hidden = true; research.hidden = true;
+    startButton.disabled = true; explainButton.hidden = true; readButton.hidden = true; diagnostics.hidden = true; spokenResult = ''; measurement = null; rgbFeatures = null; result.textContent = ''; spo2Status.textContent = ''; spo2Uncertainty.textContent = ''; results.hidden = true; research.hidden = true;
     status.textContent = 'Đang xin quyền camera và bật flash…';
     const ticket = ++generation;
     let stream;
@@ -183,7 +223,9 @@ export function mountCameraPulse({ post, onMeasured, onResponse = () => {}, prep
         if (covered < 400) {
           if (!session.invalidSince) session.invalidSince = now;
           if (now - session.invalidSince > 700) { session.samples = []; session.first = 0; }
-          status.textContent = 'Hãy che kín cả camera và flash bằng một ngón tay, đừng ấn mạnh.';
+          status.textContent = red / 576 > 245 && green / 576 > 220
+            ? 'Ảnh quá sáng, camera mất chi tiết màu. Đặt ngón tay nhẹ hơn hoặc dịch ngón tay một chút.'
+            : 'Hãy che kín cả camera và flash bằng một ngón tay, đừng ấn mạnh.';
           return;
         }
         session.invalidSince = 0;
@@ -193,14 +235,17 @@ export function mountCameraPulse({ post, onMeasured, onResponse = () => {}, prep
         if (elapsed >= TARGET_SECONDS && (!session.lastAnalysis || now - session.lastAnalysis >= 1000)) {
           session.lastAnalysis = now;
           const { signal, reason } = pulseAnalysis(session.samples);
-          if (!signal && elapsed < MAX_SECONDS) {
-            status.textContent = `Đang lấy thêm tín hiệu… ${Math.floor(elapsed)}/${MAX_SECONDS} giây. ${pulseHint[reason]}`;
+          if ((!signal || signal.quality < .65) && elapsed < MAX_SECONDS) {
+            status.textContent = `Đang lấy thêm tín hiệu… ${Math.floor(elapsed)}/${MAX_SECONDS} giây. ${signal ? `Độ rõ ${Math.round(signal.quality*100)}%, cần đạt 65%. Giữ ngón tay nhẹ và yên.` : pulseHint[reason]}`;
             return;
           }
-          const finalMessage = signal ? 'Đã đo xong.' : `Chưa đo được nhịp mạch. ${pulseHint[reason]}`;
+          const accepted = signal && signal.quality >= .65;
+          const recent = session.samples.filter(sample => sample.t >= now - 16000);
+          const saturated = recent.length && recent.reduce((sum, sample) => sum + Number(sample.r > 248 || sample.g > 248), 0) / recent.length > .8;
+          const finalMessage = accepted ? 'Đã đo xong.' : signal ? `Tín hiệu mới đạt ${Math.round(signal.quality*100)}%, chưa đủ 65% để lưu. Hãy đặt ngón tay nhẹ, che kín camera và flash rồi đo lại.` : `Chưa đo được nhịp mạch. ${pulseHint[saturated ? 'saturated' : reason]}`;
           stop(finalMessage, true);
-          if (!signal) { announce(finalMessage, responseAudio); responseAudio = null; }
-          if (signal) {
+          if (!accepted) { diagnostics.textContent = `Thông số tín hiệu để kiểm tra lỗi: ${cameraDiagnostics(session.samples)}`; diagnostics.hidden = false; announce(finalMessage, responseAudio); responseAudio = null; }
+          if (accepted) {
             measurement = signal; bpmValue.textContent = signal.bpm;
             result.textContent = pulseFeedback(signal).replace(/^Nhịp mạch ước tính: \d+ lần\/phút\. /, '');
             results.hidden = false; explainButton.hidden = false;
@@ -229,7 +274,7 @@ export function mountCameraPulse({ post, onMeasured, onResponse = () => {}, prep
                 return value;
               }).catch(() => { if (card.isConnected && measurement === signal) { spo2Value.textContent = '—'; spo2Status.textContent = 'Chưa tải được mô hình thử nghiệm.'; spo2Uncertainty.textContent = ''; announce(`${pulseFeedback(signal)} ${spo2Status.textContent}`, responseAudio); responseAudio = null; } else if (responseAudio) { releaseAudio(responseAudio); responseAudio = null; } return null; }) : Promise.resolve(null);
             if (!rgbFeatures) { announce(`${pulseFeedback(signal)} ${spo2Status.textContent}`, responseAudio); responseAudio = null; }
-            const condition = card.querySelector('[data-condition]').value;
+            const condition = selectedCondition;
             const shared = card.querySelector('[data-share]').checked;
             void spo2Promise.then(value => post('/health/pulse-readings', {...signal, condition, shared,
               spo2Percent:value?.percent ?? null, spo2Mae:value?.heldOutMae ?? null})).then(() => {

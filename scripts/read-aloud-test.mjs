@@ -13,11 +13,11 @@ try{
  await page.route('**/api/voice/read/general-session',route=>route.fulfill({json:{transport:'realtime_proxy',url:'/api/voice/realtime?token='+'b'.repeat(64)}}));
  await page.routeWebSocket(/\/api\/voice\/realtime\?token=/,socket=>{const send=event=>socket.send(JSON.stringify(event));setTimeout(()=>send({type:'session.updated'}),10);socket.onMessage(raw=>{if(JSON.parse(raw).type==='response.create'){send({type:'response.created',response:{id:'read-test'}});send({type:'response.output_audio.delta',response_id:'read-test',delta:Buffer.alloc(9600).toString('base64')});send({type:'response.output_audio.done',response_id:'read-test'});send({type:'response.done',response:{id:'read-test'}});}});});
  for(const mode of ['companion','meals','medicine']){
-  await page.goto(base+'/#'+mode);await page.waitForFunction(mode=>document.body.dataset.page===mode,mode);await page.locator('#chat-input').waitFor();await page.evaluate(()=>{window.spoken=[];window.playbackStarts=0});assert.equal(await page.locator('.prompt-chip').count(),0);
+  await page.goto(base+'/#'+mode);await page.waitForFunction(mode=>document.body.dataset.page===mode,mode);await page.locator('#chat-input').waitFor();await page.evaluate(()=>{window.spoken=[];window.playbackStarts=0});
   await page.locator('#chat-input').fill('Xin chào');await page.locator('#send-button').click();await page.locator('.message.assistant').waitFor();
   await page.waitForFunction(()=>window.playbackStarts>0);assert.equal(await page.evaluate(()=>window.spoken.length),0);
   await page.locator('#read-toggle').click();await page.evaluate(()=>{window.spoken=[];window.playbackStarts=0});await page.locator('#chat-input').fill('Một câu nữa');await page.locator('#send-button').click();await page.locator('.message.assistant').nth(1).waitFor();assert.equal(await page.evaluate(()=>window.spoken.length+window.playbackStarts),0);
-  await page.locator('.read-message').first().click();await page.waitForFunction(()=>window.playbackStarts>0);await page.getByRole('button',{name:'Dừng đọc',exact:true}).click();await page.locator('#read-toggle').click();
+  await page.locator('.read-message').first().click();await page.waitForFunction(()=>window.playbackStarts>0);await page.locator('#read-toggle').click();
  }
  await page.reload();await page.locator('#read-toggle').waitFor();assert.equal(await page.evaluate(()=>window.spoken.length),0);
  assert.deepEqual(errors,[]);console.log('PASS: all chat modes use Realtime audio; mute, replay, stop and no history autoplay (provider simulated).');

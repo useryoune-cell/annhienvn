@@ -1,5 +1,5 @@
-const CACHE = 'hieu-ai-bright-v26';
-const SHELL = ['/', '/styles.css', '/fresh.css', '/fonts.css', '/app.js', '/health.js', '/camera-pulse.js', '/pulse-book.js', '/spo2-research.js', '/spo2-research-model.json', '/read-aloud.js', '/skytruong-voice-client.js', '/audio-capture.js', '/manifest.webmanifest', '/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png', '/illustrations/together.svg', '/illustrations/sunflower.svg'];
+const CACHE = 'hieu-ai-bright-__APP_BUILD__';
+const SHELL = ['/', '/styles.css', '/fresh.css', '/pillars.css', '/fonts.css', '/app.js', '/health.js', '/camera-pulse.js', '/pulse-book.js', '/spo2-research.js', '/spo2-research-model.json', '/read-aloud.js', '/skytruong-voice-client.js', '/audio-capture.js', '/manifest.webmanifest', '/icon.svg', '/icons/icon-192.png', '/icons/icon-512.png', '/illustrations/together.svg', '/illustrations/sunflower.svg', '/illustrations/pulse-finger.svg'];
 self.addEventListener('install', event => { event.waitUntil(caches.open(CACHE).then(cache => cache.addAll(SHELL)).then(() => self.skipWaiting())); });
 self.addEventListener('activate', event => { event.waitUntil(caches.keys().then(keys => Promise.all(keys.filter(key => key !== CACHE).map(key => caches.delete(key)))).then(() => self.clients.claim())); });
 self.addEventListener('fetch', event => {

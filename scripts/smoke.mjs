@@ -40,7 +40,7 @@ try {
  await page.locator('#toast').filter({ hasText: 'Đã cập nhật mức ăn' }).waitFor();
  const updatedMeals = await context.request.get(base + '/api/state').then(r => r.json()); assert.equal(updatedMeals.meals.find(m => m.id === meal.id).portion, .75);
  await context.request.delete(base + '/api/threads/' + threadId);
- await page.locator('.main-nav [data-page=medicine]').click();
+ await page.locator('.main-nav [data-page=companion]').click();await page.locator('#living-switch [data-live=medicine]').click();
  await page.locator('#chat-input').fill('Tra cứu nguồn MedlinePlus: aspirin dùng cùng warfarin có nguy cơ gì? Trả lời ngắn bằng tiếng Việt và dẫn nguồn.');
  const researchWait = page.waitForResponse(r => r.url().endsWith('/api/chat') && r.request().method() === 'POST', { timeout: 150000 });
  await page.locator('#send-button').click(); const research = await researchWait; const researchBody = await research.json();
@@ -51,11 +51,14 @@ try {
  const csrf = await context.request.post(base + '/api/threads', { headers: { Origin: 'https://invalid.example' }, data: { mode: 'companion' } }); assert.equal(csrf.status(), 403);
  const manifest = await context.request.get(base + '/manifest.webmanifest').then(r => r.json()); assert.equal(manifest.display, 'standalone');
  for (const image of manifest.icons) assert.equal((await context.request.get(base + image.src)).status(), 200);
+ const workerSource=await context.request.get(base+'/sw.js').then(r=>r.text());
+ assert.match(workerSource,/hieu-ai-bright-[0-9a-f]{16}/);
+ assert.ok(!workerSource.includes('__APP_BUILD__'));
  assert.equal(await page.evaluate(() => navigator.serviceWorker.ready.then(() => true)), true);
- await page.setViewportSize({ width: 390, height: 844 }); await page.locator('.mobile-nav [data-page=home]').click();
+ await page.setViewportSize({ width: 390, height: 844 }); await page.locator('#page-tool .home-return').click();
  await page.screenshot({ path: 'artifacts/mobile-home.png', fullPage: true });
  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
- await page.locator('.mobile-nav [data-page=companion]').click(); await page.screenshot({ path: 'artifacts/mobile-companion.png', fullPage: true });
+ await page.locator('#page-home .feature-grid [data-open=companion]').click(); await page.screenshot({ path: 'artifacts/mobile-companion.png', fullPage: true });
  assert.equal(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth), true);
  await context.setOffline(true); await page.reload(); await page.locator('#offline-banner').waitFor({ state: 'visible' });
  assert.equal(await page.title(), 'Hiếu AI · Chăm sóc mỗi ngày'); await context.setOffline(false);

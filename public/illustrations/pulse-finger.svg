@@ -1,0 +1,14 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 520 210" role="img" aria-labelledby="title desc">
+ <title id="title">Cách đặt ngón tay để đo</title>
+ <desc id="desc">Đầu ngón tay che đồng thời camera sau và đèn flash, không ấn mạnh.</desc>
+ <rect width="520" height="210" rx="22" fill="#edf6ff"/>
+ <rect x="56" y="18" width="155" height="174" rx="25" fill="#fff" stroke="#165b9c" stroke-width="5"/>
+ <rect x="71" y="37" width="82" height="52" rx="15" fill="#dbeeff" stroke="#165b9c" stroke-width="3"/>
+ <circle cx="97" cy="63" r="14" fill="#174778"/>
+ <circle cx="132" cy="63" r="10" fill="#fff5bf" stroke="#e9b54c" stroke-width="3"/>
+ <path d="M356 179c-27 0-43-14-46-40l-8-47c-3-20-16-33-32-29-14 3-19 17-14 32l21 75c6 22 25 30 53 30h48c35 0 56-24 56-55V67c0-21-11-34-27-34-18 0-28 16-28 34v32" fill="#f4c7b2" stroke="#b86b59" stroke-width="5" stroke-linecap="round"/>
+ <path d="M378 80c-61-43-124-21-161-7" fill="none" stroke="#155fa8" stroke-width="5" stroke-dasharray="8 9"/>
+ <path d="m231 58-17 16 23 5" fill="none" stroke="#155fa8" stroke-width="5" stroke-linecap="round" stroke-linejoin="round"/>
+ <circle cx="120" cy="64" r="42" fill="none" stroke="#e7a52a" stroke-width="3" stroke-dasharray="5 7"/>
+ <text x="249" y="28" fill="#143e6b" font-size="18" font-family="Arial,sans-serif" font-weight="700">Đặt nhẹ, giữ yên</text>
+</svg>

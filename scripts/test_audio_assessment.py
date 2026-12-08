@@ -86,16 +86,16 @@ async def main():
             assert research.status_code == 200, research.text
             assert research.json()['evidenceLevel'] == 'official'
             assert research.json()['message']['sources'][0]['review']['class'] == 'official'
-            pulse = await client.post('/api/health/camera-pulse/explain', json={'bpm': 86, 'quality': .47, 'seconds': 20})
+            pulse = await client.post('/api/health/camera-pulse/explain', json={'bpm': 86, 'quality': .75, 'seconds': 20})
             assert pulse.status_code == 200, pulse.text
             assert 'trong khoảng nhịp nghỉ' in pulse.json()['message']
             assert 'không cần đi khám riêng' in pulse.json()['message']
             assert 'SpO2' not in pulse.json()['message']
-            fast_pulse = await client.post('/api/health/camera-pulse/explain', json={'bpm': 120, 'quality': .47, 'seconds': 20})
+            fast_pulse = await client.post('/api/health/camera-pulse/explain', json={'bpm': 120, 'quality': .75, 'seconds': 20})
             assert fast_pulse.status_code == 200, fast_pulse.text
             assert 'cao hơn khoảng nhịp nghỉ' in fast_pulse.json()['message']
             audio = base64.b64encode(b'\x00\x00' * 12000).decode()
-            payload = {'threadId': thread['id'], 'audio': audio, 'consent': True}
+            payload = {'threadId': thread['id'], 'audio': audio, 'consent': True, 'shareWithFamily': True}
             response = await client.post('/api/health/audio-assessment', json=payload)
             assert response.status_code == 202, response.text
             assert response.json()['audioStored'] is False
@@ -115,6 +115,15 @@ async def main():
             assert dashboard.json()['coughDiary'][0]['cough_count'] == 3
             assert len(dashboard.json()['coughSessions']) == 1
             assert not db.all('SELECT * FROM files')
+            private_job = await client.post('/api/health/audio-assessment', json={**payload, 'shareWithFamily': False})
+            assert private_job.status_code == 202
+            for _ in range(50):
+                private_status = (await client.get('/api/health/audio-assessment/' + private_job.json()['jobId'])).json()
+                if private_status['status'] == 'done':
+                    break
+                await asyncio.sleep(.01)
+            assert private_status['status'] == 'done' and not private_status['sharedWithAdmin']
+            assert len((await client.get('/api/health/dashboard')).json()['audioObservations']) == 1
             response = await client.post('/api/health/audio-assessment', json={**payload, 'consent': False})
             assert response.status_code == 400
             listener = socket.socket()

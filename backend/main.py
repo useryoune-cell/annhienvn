@@ -1,13 +1,17 @@
 import json
+import hashlib
 import logging
+import os
 import re
 from contextlib import asynccontextmanager
 from fastapi import FastAPI, HTTPException, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, Response
 from fastapi.staticfiles import StaticFiles
 from .core import Database, Limiter, PRODUCTION, ROOT
 from .family import Family
 from .care import Care
+from .community import install as install_community
+from .emergency import install as install_emergency
 from .health import install as install_health
 from .realtime import Realtime
 
@@ -33,6 +37,14 @@ async def lifespan(app):
 
 
 app = FastAPI(title='Hieu AI', docs_url=None, redoc_url=None, openapi_url=None, lifespan=lifespan)
+
+public_root = ROOT / 'public'
+source_hash = hashlib.sha256()
+for source in sorted(path for path in public_root.rglob('*') if path.is_file()):
+    source_hash.update(source.relative_to(public_root).as_posix().encode())
+    source_hash.update(source.read_bytes())
+commit = os.getenv('RENDER_GIT_COMMIT', '')
+app_build = commit[:16] if re.fullmatch(r'[0-9a-fA-F]{40}', commit) else source_hash.hexdigest()[:16]
 
 
 @app.exception_handler(HTTPException)
@@ -108,8 +120,16 @@ async def health():
     return {'status': 'ok', 'backend': 'python'}
 
 
+@app.get('/sw.js')
+async def service_worker():
+    source = (public_root / 'sw.js').read_text(encoding='utf-8')
+    return Response(source.replace('__APP_BUILD__', app_build), media_type='application/javascript')
+
+
 family.install(app, limiter)
 care.install(app, limiter)
+install_community(app, db, care, limiter)
+install_emergency(app, db)
 install_health(app, db, care, limiter)
 realtime.install(app, limiter)
 app.mount('/', StaticFiles(directory=ROOT / 'public', html=True), name='frontend')

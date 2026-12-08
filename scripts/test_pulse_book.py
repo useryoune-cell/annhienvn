@@ -12,10 +12,11 @@ async def main():
         from backend.main import app, db
         from backend.health import pulse_trend
 
-        high = [{'condition': 'rest', 'quality': .5, 'bpm': 110}] * 3
+        high = [{'condition': 'rest', 'quality': .75, 'bpm': 110}] * 3
         assert pulse_trend(high)['kind'] == 'repeated_high'
         assert pulse_trend(high[:2])['kind'] == 'insufficient'
-        assert pulse_trend([{'condition': 'activity', 'quality': .5, 'bpm': 110}] * 3)['kind'] == 'insufficient'
+        assert pulse_trend([{'condition': 'activity', 'quality': .75, 'bpm': 110}] * 3)['kind'] == 'insufficient'
+        assert pulse_trend([{'condition': 'rest', 'quality': .48, 'bpm': 110}] * 3)['kind'] == 'insufficient'
 
         transport = httpx.ASGITransport(app=app)
         async with httpx.AsyncClient(transport=transport, base_url='http://testserver') as owner, \
@@ -27,6 +28,13 @@ async def main():
             code = db.one('SELECT invite_code FROM families LIMIT 1')['invite_code']
             response = await member.post('/api/join', json={'code': code, 'name': 'Member'})
             assert response.status_code == 201, response.text
+            from backend.core import now, uid
+            low_id = uid()
+            db.run('''INSERT INTO pulse_readings(id,family_id,member_id,bpm,quality,seconds,condition,shared,created)
+                      VALUES (?,?,?,?,?,?,?,?,?)''', (low_id, db.one('SELECT id FROM families LIMIT 1')['id'],
+                                                        response.json()['member']['id'], 48, .27, 20, 'rest', 1, now()))
+            assert (await member.get('/api/health/pulse-readings/mine')).json()['readings'] == []
+            assert (await owner.get('/api/health/dashboard')).json()['pulseReadings'] == []
             features = {'redAcDc': .018, 'greenAcDc': .024, 'blueAcDc': 0,
                         'redGreenRatio': .75, 'redGreenCorrelation': .8}
             research = {'features': features, 'referenceSpO2': 98, 'device': 'Test phone', 'consent': True}
@@ -38,7 +46,8 @@ async def main():
             assert (await owner.get('/api/health/spo2-research/samples/mine')).json() == []
             assert (await owner.delete('/api/health/spo2-research/samples/' + sample_id)).status_code == 404
             assert (await member.delete('/api/health/spo2-research/samples/' + sample_id)).status_code == 200
-            private = {'bpm': 72, 'quality': .48, 'seconds': 20, 'condition': 'rest', 'shared': False}
+            private = {'bpm': 72, 'quality': .75, 'seconds': 20, 'condition': 'rest', 'shared': False}
+            assert (await member.post('/api/health/pulse-readings', json={**private, 'quality': .48})).status_code == 422
             response = await member.post('/api/health/pulse-readings', json=private)
             assert response.status_code == 201, response.text
             private_id = response.json()['id']

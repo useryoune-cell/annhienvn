@@ -10,7 +10,7 @@ const conditionLabel = value => value === 'rest' ? 'Lúc nghỉ' : 'Sau vận đ
 
 export function pulseChart(readings, title = 'Biểu đồ nhịp mạch') {
   const wrap = node('div', '', 'pulse-chart-wrap');
-  const points = readings.slice(0, 20).reverse();
+  const points = readings.filter(row => row.quality >= .65).slice(0, 20).reverse();
   if (!points.length) {
     wrap.append(node('p', 'Chưa có lần đo nào trong nhóm này.', 'pulse-empty'));
     return wrap;
@@ -50,14 +50,14 @@ export function pulseChart(readings, title = 'Biểu đồ nhịp mạch') {
     tip.textContent = `${dateLabel(row.created)}: ${row.bpm} lần/phút`;
     dot.append(tip);
   });
-  guides.forEach(index => add('text', { x: x(index), y: 252, 'text-anchor': index === 0 && points.length > 1 ? 'start' : index === points.length - 1 && points.length > 1 ? 'end' : 'middle', fill: '#536987', 'font-size': 13 }, new Date(points[index].created).toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' })));
+  guides.forEach(index => add('text', { x: x(index), y: 252, 'text-anchor': index === 0 && points.length > 1 ? 'start' : index === points.length - 1 && points.length > 1 ? 'end' : 'middle', fill: '#536987', 'font-size': 12 }, new Date(points[index].created).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit' })));
   wrap.append(svg);
   wrap.append(node('p', 'Mỗi chấm là một lần đo. Mốc 60–100 lần/phút là khoảng nhịp nghỉ thường gặp; đường mảnh cho thấy diễn biến.', 'tiny'));
   return wrap;
 }
 
 export function spo2Chart(readings, title = 'Biểu đồ SpO₂ ước lượng') {
-  const points = readings.filter(row => Number.isInteger(row.spo2_percent)).slice(0, 20).reverse();
+  const points = readings.filter(row => row.quality >= .65 && Number.isInteger(row.spo2_percent)).slice(0, 20).reverse();
   const wrap = node('div', '', 'pulse-chart-wrap spo2-chart-wrap');
   wrap.append(node('h4', title));
   if (!points.length) { wrap.append(node('p', 'Chưa có lần đo SpO₂ trong nhóm này.', 'pulse-empty')); return wrap; }
@@ -83,7 +83,7 @@ export function spo2Chart(readings, title = 'Biểu đồ SpO₂ ước lượng
   guides.forEach(index => add('line', {x1:x(index),x2:x(index),y1:44,y2:218,stroke:'#d6e3f4','stroke-width':1,'stroke-dasharray':'4 5'}));
   if (points.length > 1) add('polyline', {points:points.map((row,index)=>`${x(index)},${y(row.spo2_percent)}`).join(' '),fill:'none',stroke:'#1769d2','stroke-width':1.8,'stroke-linecap':'round','stroke-linejoin':'round'});
   points.forEach((row,index)=>{const dot=add('circle',{cx:x(index),cy:y(row.spo2_percent),r:4,fill:'#1769d2',stroke:'#fff','stroke-width':1.5});const tip=document.createElementNS(ns,'title');tip.textContent=`${dateLabel(row.created)}: SpO₂ ước lượng ${row.spo2_percent}%`;dot.append(tip);});
-  guides.forEach(index => add('text',{x:x(index),y:252,'text-anchor':index===0&&points.length>1?'start':index===points.length-1&&points.length>1?'end':'middle',fill:'#536987','font-size':13},new Date(points[index].created).toLocaleDateString('vi-VN',{day:'2-digit',month:'2-digit'})));
+  guides.forEach(index => add('text',{x:x(index),y:252,'text-anchor':index===0&&points.length>1?'start':index===points.length-1&&points.length>1?'end':'middle',fill:'#536987','font-size':12},new Date(points[index].created).toLocaleString('vi-VN',{hour:'2-digit',minute:'2-digit',day:'2-digit',month:'2-digit'})));
   wrap.append(svg,node('p','Mỗi chấm là một lần đo SpO₂ ước lượng. Mốc 95–100% là khoảng thường gặp khi nghỉ; đường mảnh cho thấy diễn biến.','tiny'));
   return wrap;
 }
