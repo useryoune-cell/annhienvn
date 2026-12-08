@@ -138,6 +138,8 @@ class Database:
             self.run('ALTER TABLE pulse_readings ADD COLUMN spo2_percent INTEGER')
         if 'spo2_mae' not in columns:
             self.run('ALTER TABLE pulse_readings ADD COLUMN spo2_mae REAL')
+        if 'rgb_features' not in columns:
+            self.run('ALTER TABLE pulse_readings ADD COLUMN rgb_features TEXT')
         columns = {row['name'] for row in self.all('PRAGMA table_info(community_posts)')}
         if 'audio_id' not in columns:
             self.run('ALTER TABLE community_posts ADD COLUMN audio_id TEXT REFERENCES files(id) ON DELETE SET NULL')

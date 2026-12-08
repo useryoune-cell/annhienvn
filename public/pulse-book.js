@@ -112,7 +112,7 @@ export function mountPulseBook({ api, toast, speak = () => {}, prepareSpeech = (
       const item = node('div', '', 'pulse-reading');
       const main = node('div');
       main.append(node('strong', String(row.bpm)), node('span', ' lần/phút'));
-      const detail = node('div', `${dateLabel(row.created)} · ${row.shared ? 'Đã chia sẻ' : 'Riêng tư'}${row.spo2_percent===null?'':` · SpO₂ ước lượng ${row.spo2_percent}%`} · Tín hiệu ${Math.round(row.quality * 100)}%`, 'pulse-reading-detail');
+      const detail = node('div', `${dateLabel(row.created)} · ${row.shared ? 'Đã chia sẻ' : 'Riêng tư'}${row.spo2_percent===null?'':` · Oxy trong máu ước tính ${row.spo2_percent}%`}`, 'pulse-reading-detail');
       const remove = node('button', 'Xóa', 'text-button');
       remove.type = 'button'; remove.setAttribute('aria-label', `Xóa lần đo ${row.bpm} lần/phút lúc ${dateLabel(row.created)}`);
       remove.onclick = async () => {

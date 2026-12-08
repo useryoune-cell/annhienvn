@@ -1,4 +1,5 @@
 import asyncio
+import json
 import os
 import tempfile
 
@@ -56,12 +57,16 @@ async def main():
             assert (await owner.get('/api/health/dashboard')).json()['pulseReadings'] == []
             assert (await owner.get('/api/health/pulse-readings/shared/' + private_id)).status_code == 404
             assert (await owner.delete('/api/health/pulse-readings/' + private_id)).status_code == 404
-            shared = {**private, 'bpm': 74, 'shared': True, 'spo2Percent': 89, 'spo2Mae': 6.5}
+            features = {'redAcDc': 1.1, 'greenAcDc': 1.4, 'blueAcDc': 1.2,
+                        'redGreenRatio': .8, 'redGreenCorrelation': .7}
+            shared = {**private, 'bpm': 74, 'shared': True, 'spo2Percent': 89,
+                      'spo2Mae': 6.5, 'rgbFeatures': features}
             response = await member.post('/api/health/pulse-readings', json=shared)
             assert response.status_code == 201, response.text
             dashboard = (await owner.get('/api/health/dashboard')).json()
             assert [row['bpm'] for row in dashboard['pulseReadings']] == [74]
             assert dashboard['pulseReadings'][0]['spo2_percent'] == 89
+            assert json.loads(dashboard['pulseReadings'][0]['rgb_features']) == features
             assert (await owner.get('/api/health/pulse-readings/shared/' + response.json()['id'])).json()['spo2_percent'] == 89
             assert (await member.get('/api/health/pulse-readings/shared/' + response.json()['id'])).status_code == 403
             for bpm in (110, 112, 109):

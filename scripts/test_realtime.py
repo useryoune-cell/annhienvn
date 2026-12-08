@@ -169,6 +169,7 @@ async def main():
                         assert json.loads(await first.recv())['type'] == 'session.updated'
                         configured = len(configs)
                         async with connect(guest_url, additional_headers=guest_headers) as second:
+                            assert json.loads(await asyncio.wait_for(second.recv(), 3))['type'] == 'skytruong.queue.waiting'
                             await asyncio.sleep(.15)
                             assert len(configs) == configured, 'Second Voice opened provider before first finished'
                             await first.close()

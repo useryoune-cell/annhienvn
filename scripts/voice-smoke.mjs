@@ -41,6 +41,7 @@ try {
  await page.locator('#app-shell').waitFor({ state: 'visible' });
  await page.locator('.main-nav [data-page=companion]').click();await page.locator('#chat-voice-open').click();
  await page.waitForFunction(()=>!document.querySelector('#voice-active-controls').hidden);
+ assert.equal(await page.locator('#mobile-voice-audio').isVisible(),true);
  await page.locator('.message.assistant').waitFor(); await page.locator('.message.user').waitFor();
  const queued=page.waitForResponse(response=>response.url().endsWith('/api/health/audio-assessment')&&response.request().method()==='POST');
  await page.locator('#mobile-voice-stop').click(); await queued; await page.waitForFunction(()=>document.querySelector('#voice-status').textContent==='Phiên đã kết thúc');

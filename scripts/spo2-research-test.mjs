@@ -28,6 +28,6 @@ for(const correlation of [.36,.5,.75,.99]){
  assert.ok(percent>=80&&percent<=95,`captured signal at correlation ${correlation}: ${percent}`);
 }
 assert.ok(model.validation.mae > 6 && model.validation.mae < 7 && model.participants === 6);
-assert.match(spo2Feedback(97),/hemoglobin.*khoảng thường gặp.*Theo dõi cùng nhịp mạch/);
-assert.match(spo2Feedback(89),/hemoglobin.*thấp hơn.*đo lại.*khó thở/);
+assert.match(spo2Feedback(97),/oxy trong máu.*khoảng thường gặp.*theo dõi cùng nhịp mạch/i);
+assert.match(spo2Feedback(89,'bà'),/89%.*thấp hơn.*Bà nên nghỉ rồi đo lại.*bà nên đi khám sớm.*115/);
 console.log('PASS RGB extraction, red-green research model and captured-signal prediction');

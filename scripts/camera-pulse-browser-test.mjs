@@ -24,7 +24,8 @@ try{
  await page.waitForFunction(()=>document.querySelector('.camera-pulse-status')?.textContent==='Đã lưu vào Sổ nhịp mạch.',null,{timeout:42000});
  const result=await page.evaluate(()=>({bpm:Number(document.querySelector('[data-bpm]').textContent),spoken:window.pulseSpeech,canReplay:!document.querySelector('[data-read-result]').hidden}));
  assert.ok(Math.abs(result.bpm-72)<=3,JSON.stringify(result));
- assert.ok(result.spoken.some(text=>text.includes('Nhịp mạch ước tính')&&text.includes('SpO₂')),JSON.stringify(result));
+ assert.ok(result.spoken.some(text=>text.includes('Nhịp mạch ước tính')&&text.includes('oxy trong máu')),JSON.stringify(result));
+ assert.equal(await page.locator('[data-research], [data-spo2-uncertainty], [data-camera-diagnostics]').count(),0);
  assert.equal(result.canReplay,true);
  await page.evaluate(()=>window.stopPulseFixture());
  console.log('PASS: 10 fps phone camera stream yields pulse, text and replayable voice response.');

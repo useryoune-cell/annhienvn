@@ -75,7 +75,7 @@ export class SkyTruongVoice {
     const speech=Math.sqrt(sum/(view.byteLength/2))>.012;let binary='';for(const byte of new Uint8Array(bytes))binary+=String.fromCharCode(byte);const audio=btoa(binary);
     if(!this.turnActive){this.preRoll||=[];this.preRoll.push(audio);if(this.preRoll.length>6)this.preRoll.shift();this.speechHits=speech?(this.speechHits||0)+1:0;if(this.speechHits<2)return;this.interrupt();this.turnActive=true;this.turnFrames=0;this.silentFrames=0;this.onEvent({type:'input_audio_buffer.speech_started'});for(const chunk of this.preRoll)this.send({type:'input_audio_buffer.append',audio:chunk});this.preRoll=[];}
     else this.send({type:'input_audio_buffer.append',audio});
-    this.turnFrames++;this.silentFrames=speech?0:(this.silentFrames||0)+1;if(this.silentFrames>=25||this.turnFrames>=750)this.finishInput();
+    this.turnFrames++;this.silentFrames=speech?0:(this.silentFrames||0)+1;if(this.silentFrames>=20||this.turnFrames>=750)this.finishInput();
   }
   finishInput(auto=true){if(!this.realtimeNative||!this.turnActive)return;this.resetVad();this.send({type:'input_audio_buffer.commit'});this.onEvent({type:'input_audio_buffer.speech_stopped'});if(auto&&!this.cough)this.respond();}
   handle(raw){
@@ -105,7 +105,7 @@ export class SkyTruongVoice {
     const bytes=Uint8Array.from(binary,c=>c.charCodeAt(0)),view=new DataView(bytes.buffer);
     if(this.playbackResponse!==event.response_id){this.clearPlayback();this.playbackResponse=event.response_id}
     if(!this.context||this.context.state==="closed")return;
-    if(this.context.state!=="running")void this.context.resume().catch(()=>this.onError(Error("Press Enable audio to resume playback")));
+    if(this.context.state!=="running")void this.context.resume().then(()=>this.onEvent({type:this.context?.state==='running'?'skytruong.client.audio_ready':'skytruong.client.audio_blocked'})).catch(()=>this.onEvent({type:'skytruong.client.audio_blocked'}));
     const buffer=this.context.createBuffer(1,bytes.length/2,event.sample_rate),channel=buffer.getChannelData(0);
     for(let i=0;i<channel.length;i++)channel[i]=view.getInt16(i*2,true)/32768;
     const start=Math.max(this.tail||0,this.context.currentTime+.08);
@@ -145,7 +145,7 @@ export class SkyTruongVoice {
   flushResponse(){if(!this.pendingResponse||this.responseBusy||this.socket?.readyState!==WebSocket.OPEN)return;this.pendingResponse=false;
     if(this.pendingText!==null&&this.pendingText!==undefined){this.send({type:"conversation.item.create",item:{type:"message",role:"user",content:[{type:"input_text",text:this.pendingText}]}});this.pendingText=null;}
     this.responseBusy=true;this.awaitingResponse=true;this.send({type:"response.create",response:{output_modalities:[this.realtimeNative?'audio':'text']}})}
-  async resume(){if(this.context)await this.context.resume()}
+  async resume(){if(!this.context||this.context.state==='closed')throw Error('Phiên âm thanh đã kết thúc.');await this.context.resume();if(this.context.state!=='running')throw Error('Điện thoại chưa bật được âm thanh. Hãy chạm Bật loa lần nữa.');this.onEvent({type:'skytruong.client.audio_ready'})}
   clearPlayback(){this.audioDoneResponse=null;for(const source of this.sources){try{source.stop()}catch{}source.disconnect()}this.sources.clear();this.tail=0;this.playbackResponse=null;this.playbackItem=null}
   fail(error){this.close();this.onError(error)}
   close(){

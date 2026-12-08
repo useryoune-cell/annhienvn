@@ -16,6 +16,8 @@ const descriptions = {
 };
 const state = { page: 'home', threads: [], meals: [], thread: null, messages: [], files: [], meal: null, attachments: [], sending: false, filter: 'all', voice: null, readVoice: null, voiceBusy: false, voiceStopping: false, cough: false, audioItems: 0, voiceText: new Map(), voiceBubbles: new Map(), completedText: new Set(), completedInput: new Set(), timer: null, coughTimer: null, voiceStartedAt: 0, voiceMax: 300, pendingSaves: new Set(), pendingVoiceThreads: new Map() };
 state.communityAudio=null;state.communityRecorder=null;state.urgentBypassText=null;
+state.voiceAudioBlocked=false;
+state.voiceAudioResponses=new Set();state.voiceFallbackTimer=null;state.voiceFallbackUtterance=null;state.voiceFallbackRestore=null;state.lastVoiceReply='';
 let installPrompt = null;
 let toastTimeout;
 let loadVersion = 0;
@@ -37,41 +39,12 @@ readControls.append(readToggle,readStatus);$('.topbar-right').prepend(readContro
 function stopReading(){reader.stop();state.readVoice?.close();state.readVoice=null;readStatus.textContent='';}
 function audioContextForClick(){try{const context=new AudioContext({sampleRate:48000,latencyHint:'interactive'});void context.resume().catch(()=>{});return context;}catch{return null;}}
 function releaseAudio(context){if(context&&context.state!=='closed')void context.close().catch(()=>{});}
-function speechChunks(text){
- const plain=String(text).replace(/```[\s\S]*?```/g,' ').replace(/!\[[^\]]*\]\([^)]*\)/g,' ').replace(/\[([^\]]+)\]\([^)]*\)/g,'$1').replace(/https?:\/\/\S+/g,' ').replace(/[*#_`>|]/g,' ').replace(/\s+/g,' ').trim();
- const words=plain.split(' '),chunks=[];let current='';
- for(const word of words){if(current&&[...current,' ',...word].length>2400){chunks.push(current);current='';}current+=(current?' ':'')+word;}
- if(current)chunks.push(current);return chunks;
-}
-async function speakResponse(text,threadId,context){
- const chunks=speechChunks(text);if(!chunks.length){releaseAudio(context);return;}
- let heard=false,client;
- const fallback=error=>{if(state.readVoice!==client)return;stopReading();
-  if(!heard&&reader.supported)reader.read(text,{manual:true});
-  else{readStatus.textContent='Chưa phát được giọng đọc. Chạm “Đọc lại” để thử lại.';toast(error?.message||'Kết nối giọng đọc bị gián đoạn.',true);}
- };
- try{
-  client=new SkyTruongVoice({audioContext:context,createSession:()=>threadId?post('/voice/read/session',{threadId,voice:'marin'}):post('/voice/read/general-session',{voice:'marin'}),onError:fallback,onEvent:event=>{
-   if(event.type==='skytruong.tts.audio'){heard=true;readStatus.textContent='Đang phát giọng đọc…';}
-   if(event.type==='skytruong.client.audio_drained'){
-    if(chunks.length)client.sendText(chunks.shift());
-    else if(state.readVoice===client)stopReading();
-   }
-   if(event.type==='response.done'&&!heard)setTimeout(()=>{if(state.readVoice===client&&!heard)fallback(Error('Dịch vụ giọng nói chưa trả âm thanh.'));},2500);
-   if(event.type==='skytruong.client.closed')fallback(Error('Phiên giọng đọc đã đóng.'));
-  }});
-  state.readVoice=client;readStatus.textContent='Đang chuẩn bị giọng đọc…';
-  await client.start({input:'text'});
-  if(state.readVoice===client)client.sendText(chunks.shift());
- }catch(error){if(client&&state.readVoice===client)fallback(error);else releaseAudio(context);}
-}
 function readResponse(text,{manual=false,threadId=null,context=null}={}){
  latestSpokenResponse={text,threadId};readReplay.disabled=false;
- if((!manual&&!reader.enabled)||state.voice||state.voiceBusy){releaseAudio(context);return;}
+ releaseAudio(context);
+ if((!manual&&!reader.enabled)||state.voice||state.voiceBusy)return;
  stopReading();
- const playback=context||audioContextForClick();
- if(playback)void speakResponse(text,threadId,playback);
- else reader.read(text,{manual});
+ reader.read(text,{manual});
 }
 const voiceTrigger=$('#chat-voice-open');const voiceDock=element('div','companion-mic-dock');$('#chat-form').before(voiceDock);voiceDock.append(voiceTrigger);
 $('.chat-header').insertBefore($('#tool-tab-details'),$('#delete-conversation'));
@@ -454,7 +427,7 @@ async function bootstrapAuth(){
 async function refreshFamily(){
  const data=await api('/family');state.familyData=data;state.auth=data;
  $('#family-other-health').replaceChildren();
- await renderHealth({auth:data,api,post,toast,navigate,speak:(text,options={})=>readResponse(text,options),prepareSpeech:()=>reader.enabled?audioContextForClick():null});
+ await renderHealth({auth:data,api,post,toast,navigate,speak:(text,options={})=>readResponse(text,options),prepareSpeech:()=>null});
  for(const child of [...$('#family-health').children])if(!child.classList.contains('camera-pulse')&&!child.classList.contains('pulse-book'))$('#family-other-health').append(child);
  const hasFamily=Boolean(data.family);$('#no-family-banner').hidden=hasFamily;$('#create-family-panel').hidden=hasFamily;$('#existing-family-grid').hidden=!hasFamily;$('#members-panel').hidden=!hasFamily;
  $('#family-tabs').hidden=!hasFamily;$('#family-contacts').hidden=!hasFamily;$('#family-other-health').hidden=!hasFamily;
@@ -559,7 +532,6 @@ async function sendChat(event) {
   try { state.voice.mute(true); $('#voice-mute').textContent = 'Bật mic'; state.voice.sendText(text); await saveTranscript('user', text, state.thread.id); $('#chat-input').value = ''; } catch (error) { toast(error.message, true); } return;
  }
  const attachments = [...state.attachments]; const page = state.page; let thread;
- const speechContext=reader.enabled?audioContextForClick():null;let speechContextUsed=false;
  try {
   if (page === 'meals' && !state.meal && !attachments.length && !state.messages.length) { toast('Bạn có thể thêm ảnh bữa ăn bằng nút máy ảnh. Chat tư vấn vẫn dùng được.'); }
   setBusy(true); thread = await ensureThread();
@@ -569,7 +541,7 @@ async function sendChat(event) {
   $('#chat-input').value = ''; clearAttachments();
   await loadThread(thread.id); await refreshState();
   if(state.page===page&&state.thread?.id===thread.id){
-   speechContextUsed=true;readResponse(result.message.text,{threadId:page==='companion'?thread.id:null,context:speechContext});
+   readResponse(result.message.text,{threadId:page==='companion'?thread.id:null});
   }
   if (page === 'medicine') {
    const notices={unverified:'Chưa xác nhận được lượt tra cứu và nguồn. Không dùng kết quả để quyết định điều trị.',citations_only:'Có liên kết nguồn nhưng chưa nhận diện được nguồn chính thức. Hãy kiểm tra từng kết luận.',official:'Có nguồn cơ quan chính thức; nội dung và mức phù hợp với bạn vẫn cần kiểm tra.',multiple_official:'Có từ hai nguồn cơ quan chính thức; từng kết luận vẫn cần kiểm tra với dược sĩ/bác sĩ.'};
@@ -578,7 +550,7 @@ async function sendChat(event) {
  } catch (error) {
   toast(error.message, true);
   if (error.saved && thread) { $('#chat-input').value = ''; clearAttachments(); await loadThread(thread.id).catch(() => {}); await refreshState().catch(() => {}); }
- } finally {if(speechContext&&!speechContextUsed)releaseAudio(speechContext);setBusy(false);}
+ } finally {setBusy(false);}
 }
 function urgentSelfReport(text){
  return /^(?:tôi|mình|bà|ông|bác|mẹ|bố|con)\s+(?:đang\s+|bị\s+|thấy\s+)?(?:đau tức ngực|đau ngực dữ dội|khó thở nặng|ngất|choáng nặng|ngã)(?=\s|[,.!?;:]|$)/i.test(String(text).trim());
@@ -611,10 +583,26 @@ function voiceTextNode(responseId) {
  if (!bubble) { const node = element('article', 'message assistant'); node.dataset.voiceResponse = responseId; node.append(element('div', 'message-label', '✧ Hiếu AI · đang trả lời')); bubble = element('div', 'message-bubble'); node.append(bubble); $('#chat-messages .chat-welcome')?.remove(); $('#chat-prompts').replaceChildren(); $('#chat-messages').append(node); state.voiceBubbles.set(responseId, bubble); }
  return bubble;
 }
+function speakVoiceFallback(text){
+ if(!state.voice||!('speechSynthesis' in window)||!('SpeechSynthesisUtterance' in window)){$('#voice-status').textContent='Chưa phát được tiếng. Chạm “Bật loa” rồi thử lại.';return;}
+ state.voiceFallbackRestore?.();window.speechSynthesis.cancel();
+ const voice=state.voice,wasMuted=voice.muted;
+ voice.mute(true);
+ const utterance=new SpeechSynthesisUtterance(text);utterance.lang='vi-VN';utterance.rate=.95;
+ const vietnamese=window.speechSynthesis.getVoices().find(item=>/^vi(?:-|_)/i.test(item.lang));if(vietnamese)utterance.voice=vietnamese;
+ state.voiceFallbackUtterance=utterance;
+ const finish=()=>{if(state.voiceFallbackUtterance!==utterance)return;state.voiceFallbackUtterance=null;state.voiceFallbackRestore=null;if(state.voice===voice&&!wasMuted)voice.mute(false);};state.voiceFallbackRestore=finish;
+ utterance.onend=finish;utterance.onerror=event=>{finish();if(!['canceled','interrupted'].includes(event.error))$('#voice-status').textContent='Chạm “Bật loa” để nghe lại phản hồi.';};
+ window.speechSynthesis.speak(utterance);
+ $('#voice-status').textContent='Đang đọc phản hồi…';
+}
 function voiceEvent(event, threadId) {
  if (!state.voice || state.voiceStopping) return;
+ if(event.type==='skytruong.queue.waiting'||event.type==='skytruong.queue.keepalive'){$('#voice-status').textContent='Đang có người dùng Voice. Bạn đang chờ đến lượt…';$('#mobile-voice-label').textContent='Đang chờ đến lượt Voice';return;}
+ if(event.type==='skytruong.client.audio_blocked'){state.voiceAudioBlocked=true;$('#voice-status').textContent='Điện thoại đang chặn âm thanh. Chạm “Bật loa” ở thanh cuộc gọi.';$('#mobile-voice-label').textContent='Chạm Bật loa để nghe';}
+ if(event.type==='skytruong.client.audio_ready'){state.voiceAudioBlocked=false;$('#voice-status').textContent='Âm thanh đã bật.';}
  if (event.type === 'skytruong.client.ready') $('#voice-status').textContent = state.cough ? 'Ghi tiếng ho tối đa 20 giây, sau đó chọn Nhận xét' : 'Mình đang lắng nghe bạn…';
- if (event.type === 'input_audio_buffer.speech_started') $('#voice-status').textContent = state.cough ? 'Đang ghi âm thanh…' : 'Đang nghe bạn nói…';
+ if (event.type === 'input_audio_buffer.speech_started'){clearTimeout(state.voiceFallbackTimer);if(state.voiceFallbackUtterance){state.voiceFallbackRestore?.();window.speechSynthesis.cancel();}$('#voice-status').textContent = state.cough ? 'Đang ghi âm thanh…' : 'Đang nghe bạn nói…';}
  if (event.type === 'input_audio_buffer.speech_stopped') { state.audioItems++; $('#voice-status').textContent = state.cough ? 'Đã nhận một đoạn âm thanh' : 'Mình đang suy nghĩ…'; }
  if (event.type === 'conversation.item.input_audio_transcription.completed') {
   const key = event.item_id || event.id; const text = event.transcript?.trim();
@@ -624,11 +612,12 @@ function voiceEvent(event, threadId) {
  if (event.type === 'response.output_text.delta') {
   const key = event.response_id || 'current'; const text = (state.voiceText.get(key) || '') + (event.delta || ''); state.voiceText.set(key, text); markdown(voiceTextNode(key), text); scrollChat();
  }
- if (event.type === 'skytruong.tts.audio' && state.voice) $('#voice-status').textContent = 'Hiếu AI đang nói…';
+ if (event.type === 'skytruong.tts.audio' && state.voice){state.voiceAudioResponses.add(event.response_id);clearTimeout(state.voiceFallbackTimer);if(state.voiceFallbackUtterance){state.voiceFallbackRestore?.();window.speechSynthesis.cancel();}$('#voice-status').textContent = 'Hiếu AI đang nói…';}
  if (event.type === 'skytruong.client.audio_drained' && state.voice) $('#voice-status').textContent = 'Mình đang lắng nghe bạn…';
  if (event.type === 'response.done') {
   const key = event.response?.id || event.response_id || 'current';
   const text = state.voiceText.get(key) || (event.response?.output || []).flatMap(o => o.content || []).map(c => c.text || c.transcript || '').join('').trim();
+  if(text){state.lastVoiceReply=text;$('#mobile-voice-audio').textContent='🔊 Nghe lại';if(!state.voiceAudioResponses.has(key)||state.voiceAudioBlocked){clearTimeout(state.voiceFallbackTimer);state.voiceFallbackTimer=setTimeout(()=>{if(state.voice&&(state.voiceAudioBlocked||!state.voiceAudioResponses.has(key))){if(state.voiceAudioBlocked)state.voice.clearPlayback();speakVoiceFallback(text);}},1500);}}
   if (text && !state.completedText.has(key)) {
    state.completedText.add(key); state.voiceBubbles.get(key)?.closest('.message')?.remove(); state.voiceBubbles.delete(key);
    keepSave(saveTranscript('assistant', text, threadId).catch(error => toast('Chưa lưu được phản hồi AI: ' + error.message, true)));
@@ -648,7 +637,7 @@ async function startVoice(cough = false, preparedAudio = null) {
  if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) { toast('Micro cần HTTPS hoặc localhost và trình duyệt có hỗ trợ.', true); cancel();return; }
  const playbackContext=preparedAudio||audioContextForClick();
  if(!playbackContext){toast('Trình duyệt chưa mở được âm thanh.',true);return;}
- state.voiceBusy = true; state.cough = cough; state.audioItems = 0;
+ state.voiceBusy = true; state.cough = cough; state.audioItems = 0; state.voiceAudioBlocked=false;state.voiceAudioResponses.clear();state.lastVoiceReply='';$('#mobile-voice-audio').textContent='🔊 Bật loa';
  $('#voice-start').disabled = true; $('#cough-start').disabled = true; $('#voice-status').textContent = 'Đang mở phiên trò chuyện…';
  try {
   const thread = await ensureThread(); const voice = $('#voice-select').value;
@@ -665,7 +654,7 @@ async function startVoice(cough = false, preparedAudio = null) {
   if (!cough) setToolPane('chat');
   $('#voice-orb').classList.add('active'); $('#voice-start').hidden = true; $('#cough-start').hidden = true; $('#voice-active-controls').hidden = false; $('#voice-select').disabled = true; $('#new-conversation').disabled = true; $('#delete-conversation').disabled = true;
   $('#voice-mute').textContent = 'Tắt mic'; $('#cough-analyze').hidden = !cough; $('#mobile-voice-bar').hidden = false;
-  state.timer = setInterval(() => { const elapsed = Math.floor((Date.now() - state.voiceStartedAt) / 1000); const time = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')}`; $('#chat-subtitle').textContent = `Đang kết nối · ${time} / ${Math.floor(state.voiceMax / 60)} phút`; $('#mobile-voice-label').textContent = 'Đang nói · ' + time; if (elapsed >= state.voiceMax - 1) void stopVoice(); }, 1000);
+  state.timer = setInterval(() => { const elapsed = Math.floor((Date.now() - state.voiceStartedAt) / 1000); const time = `${Math.floor(elapsed / 60)}:${String(elapsed % 60).padStart(2, '0')}`; $('#chat-subtitle').textContent = `Đang kết nối · ${time} / ${Math.floor(state.voiceMax / 60)} phút`; $('#mobile-voice-label').textContent = state.voiceAudioBlocked?'Chạm Bật loa để nghe':'Đang nói · ' + time; if (elapsed >= state.voiceMax - 1) void stopVoice(); }, 1000);
   if (cough) state.coughTimer = setTimeout(() => { if (state.voice && state.cough) $('#cough-analyze').click(); }, 20000);
  } catch (error) { if(!state.voice)releaseAudio(playbackContext);if(error.message==='Voice start cancelled')return; toast(error.message, true); $('#voice-config-error').textContent = error.message; $('#voice-config-error').hidden = false; await stopVoice(); }
  finally { state.voiceBusy = false; $('#voice-start').disabled = false; $('#cough-start').disabled = false; }
@@ -673,6 +662,7 @@ async function startVoice(cough = false, preparedAudio = null) {
 async function stopVoice() {
  if (state.voiceStopping) return;
  state.voiceStopping = true; const client = state.voice; const wasStarting = client?.starting; const threadId = state.thread?.id; state.voice = null;
+ clearTimeout(state.voiceFallbackTimer);if(state.voiceFallbackUtterance){state.voiceFallbackRestore?.();window.speechSynthesis.cancel();}state.voiceFallbackRestore=null;
  clearInterval(state.timer); clearTimeout(state.coughTimer);
  const assessment = client?.takeAnalysisAudio();
  client?.close();
@@ -681,7 +671,7 @@ async function stopVoice() {
  if (assessment && threadId) void queueAudioAssessment(assessment,threadId);
  else if (client && !wasStarting) toast('Chưa có đủ âm thanh để phân tích; Hiếu AI không lưu bản ghi.');
  await Promise.allSettled([...state.pendingSaves]);
- $('#voice-status').textContent = 'Phiên đã kết thúc'; state.voiceStopping = false; state.cough = false; $('#voice-start').disabled = false; $('#cough-start').disabled = false;
+ $('#voice-status').textContent = 'Phiên đã kết thúc'; state.voiceStopping = false; state.cough = false; state.voiceAudioBlocked=false; $('#voice-start').disabled = false; $('#cough-start').disabled = false;
  if (!$('#app-shell').hidden) await refreshState().catch(() => {});
 }
 
@@ -798,7 +788,7 @@ $('#chat-voice-open').addEventListener('click', async () => {await loadVoices();
 $('#cough-start').addEventListener('click', () => void startVoice(true));
 $('#voice-stop').addEventListener('click', () => void stopVoice());
 $('#mobile-voice-stop').addEventListener('click', () => void stopVoice());
-$('#mobile-voice-chat').addEventListener('click', () => { setToolPane('chat'); $('.chat-panel').scrollIntoView({ behavior: 'smooth', block: 'start' }); });
+$('#mobile-voice-audio').addEventListener('click', async () => {const voice=state.voice;if(!voice)return;try{await voice.resume();if(state.lastVoiceReply){voice.clearPlayback();speakVoiceFallback(state.lastVoiceReply);}else $('#voice-status').textContent='Âm thanh đã bật.';}catch(error){toast(error.message,true);}});
 $$('[data-tool-pane]').forEach(button => button.addEventListener('click', () => setToolPane(button.dataset.toolPane)));
 $('#voice-mute').addEventListener('click', () => { if (!state.voice) return; state.voice.mute(!state.voice.muted); $('#voice-mute').textContent = state.voice.muted ? 'Bật mic' : 'Tắt mic'; });
 $('#voice-interrupt').addEventListener('click', () => state.voice?.interrupt());

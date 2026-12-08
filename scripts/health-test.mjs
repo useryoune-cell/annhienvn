@@ -14,7 +14,8 @@ try{
  await save(guest,{kind:'symptom',name:'Ho',value:3,shared:true});await save(guest,{kind:'medicine',name:'Thuốc theo đơn',note:'Theo lịch bác sĩ',shared:true});
  await save(guest,{kind:'lab',name:'Glucose',value:5.2,unit:'mmol/L',low:3.9,high:5.6,shared:true});
  const own=await save(owner,{kind:'mood',value:4});
- const sharedPulse=await json(await guest.post('/api/health/pulse-readings',{data:{bpm:83,quality:.7,seconds:20,condition:'rest',shared:true,spo2Percent:89,spo2Mae:6.5}}),201);
+ const rgbFeatures={redAcDc:1.1,greenAcDc:1.4,blueAcDc:1.2,redGreenRatio:.8,redGreenCorrelation:.7};
+ const sharedPulse=await json(await guest.post('/api/health/pulse-readings',{data:{bpm:83,quality:.7,seconds:20,condition:'rest',shared:true,spo2Percent:89,spo2Mae:6.5,rgbFeatures}}),201);
  assert.equal((await guest.get('/api/health/dashboard')).status(),403);
  const dashboard=await json(await owner.get('/api/health/dashboard'));assert.equal(dashboard.entries.length,5);assert.ok(dashboard.entries.some(e=>e.id===own.id));assert.ok(!JSON.stringify(dashboard).includes('private-secret'));assert.equal(dashboard.members.length,2);assert.equal(dashboard.pulseReadings.find(r=>r.id===sharedPulse.id)?.spo2_percent,89);
  const external=await json(await other.get('/api/health/dashboard'));assert.ok(!JSON.stringify(external).includes(mood.id));
@@ -29,6 +30,7 @@ try{
  const context=await browser.newContext({storageState:await owner.storageState(),viewport:{width:390,height:844}});await context.addInitScript(()=>{const NativeEventSource=window.EventSource;window.EventSource=class extends NativeEventSource{constructor(...args){super(...args);this.addEventListener('open',()=>window.healthStreamOpen=true)}}});const page=await context.newPage(),errors=[];page.on('pageerror',e=>errors.push(e.message));
  await page.goto(base+'/#family');await page.locator('#family-tabs [data-family-tab=people]').click();await page.locator('#admin-health-dashboard table').first().waitFor();
  await page.getByText('SpO₂ gần nhất: 89%',{exact:false}).waitFor();
+ await page.getByText('Đỏ 1,1%, xanh lá 1,4%',{exact:false}).waitFor();
  await page.locator('#admin-health-dashboard .spo2-chart-wrap svg[role=img]').waitFor();
  await page.waitForFunction(()=>window.healthStreamOpen);
  await json(await guest.post('/api/health/pulse-readings',{data:{bpm:84,quality:.7,seconds:20,condition:'rest',shared:true,spo2Percent:91,spo2Mae:6.5}}),201);

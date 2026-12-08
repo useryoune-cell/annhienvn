@@ -154,6 +154,8 @@ class Realtime:
                 await send({'type': 'error', 'error': {'code': code, 'message': message}})
 
             try:
+                if self.voice_lock.locked():
+                    await send({'type': 'skytruong.queue.waiting'})
                 waiting = asyncio.create_task(self.voice_lock.acquire())
                 disconnected = asyncio.create_task(client.receive_text())
                 while True:

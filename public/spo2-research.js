@@ -103,8 +103,8 @@ export function estimateRgbSpO2(features, model) {
   return {percent: Math.round(estimate), heldOutMae: Math.round(model.validation.mae * 10) / 10};
 }
 
-export function spo2Feedback(percent) {
-  const meaning = 'SpO₂ là tỷ lệ hemoglobin mang oxy trong máu.';
-  if (percent >= 95) return `${meaning} ${percent}% trong khoảng thường gặp khi nghỉ (95–100%). Theo dõi cùng nhịp mạch.`;
-  return `${meaning} ${percent}% thấp hơn khoảng thường gặp khi nghỉ (95–100%). Nghỉ rồi đo lại; nếu vẫn thấp hoặc khó thở, trao đổi với nhân viên y tế.`;
+export function spo2Feedback(percent, address = 'bạn') {
+  const person = /^[\p{L}]{1,8}$/u.test(address) ? address.toLowerCase() : 'bạn';
+  if (percent >= 95) return `Mức oxy trong máu ước tính ${percent}%, trong khoảng thường gặp khi nghỉ. ${person[0].toUpperCase() + person.slice(1)} có thể theo dõi cùng nhịp mạch.`;
+  return `Mức oxy trong máu ước tính ${percent}%, thấp hơn khoảng thường gặp. ${person[0].toUpperCase() + person.slice(1)} nên nghỉ rồi đo lại. Nếu vẫn thấp, ${person} nên đi khám sớm. Nếu khó thở nhiều hoặc đau ngực, hãy gọi cấp cứu 115.`;
 }

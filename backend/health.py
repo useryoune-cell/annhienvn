@@ -99,21 +99,24 @@ def install(app, db, care, limiter):
         bpm, quality, seconds = data.get('bpm'), data.get('quality'), data.get('seconds')
         condition, shared = data.get('condition'), data.get('shared', False)
         spo2_percent, spo2_mae = data.get('spo2Percent'), data.get('spo2Mae')
+        rgb_features = data.get('rgbFeatures')
         if (type(bpm) is not int or not 40 <= bpm <= 190 or type(quality) not in (int, float)
                 or not math.isfinite(quality) or not 0 <= quality <= 1 or type(seconds) not in (int, float)
                 or not 15 <= seconds <= 36 or condition not in ('rest', 'activity') or type(shared) is not bool
                 or (spo2_percent is not None and (type(spo2_percent) is not int or not 70 <= spo2_percent <= 100))
                 or (spo2_percent is None) != (spo2_mae is None)
-                or (spo2_mae is not None and (type(spo2_mae) not in (int, float) or not math.isfinite(spo2_mae) or not 0 < spo2_mae <= 20))):
+                or (spo2_mae is not None and (type(spo2_mae) not in (int, float) or not math.isfinite(spo2_mae) or not 0 < spo2_mae <= 20))
+                or (rgb_features is not None and not valid_spo2_features(rgb_features))):
             fail(400, 'Kết quả đo mạch chưa hợp lệ.')
         if quality < .65:
-            fail(422, 'Tín hiệu dưới 65%. Hãy giữ ngón tay nhẹ và yên, rồi đo lại.')
+            fail(422, 'Camera chưa bắt được nhịp đủ rõ. Hãy giữ ngón tay nhẹ và yên, rồi đo lại.')
         row = dict(id=uid(), family_id=member['family_id'], member_id=member['id'], bpm=bpm,
                    quality=quality, seconds=round(seconds), condition=condition, shared=int(shared), created=now(),
-                   spo2_percent=spo2_percent, spo2_mae=spo2_mae)
+                   spo2_percent=spo2_percent, spo2_mae=spo2_mae,
+                   rgb_features=json.dumps(rgb_features) if rgb_features is not None else None)
         with db.transaction():
-            db.run('''INSERT INTO pulse_readings(id,family_id,member_id,bpm,quality,seconds,condition,shared,created,spo2_percent,spo2_mae)
-                      VALUES (?,?,?,?,?,?,?,?,?,?,?)''', tuple(row.values()))
+            db.run('''INSERT INTO pulse_readings(id,family_id,member_id,bpm,quality,seconds,condition,shared,created,spo2_percent,spo2_mae,rgb_features)
+                      VALUES (?,?,?,?,?,?,?,?,?,?,?,?)''', tuple(row.values()))
             if shared and condition == 'rest':
                 recent = db.all("SELECT * FROM pulse_readings WHERE family_id=? AND member_id=? AND shared=1 AND condition='rest' AND quality>=0.65 ORDER BY created DESC,id DESC LIMIT 3",
                                 (member['family_id'], member['id']))
@@ -320,7 +323,7 @@ def install(app, db, care, limiter):
         start = request.query_params.get('start', (date.fromisoformat(end) - timedelta(days=29)).isoformat())
         if not valid_day(start) or start > end or (date.fromisoformat(end) - date.fromisoformat(start)).days > 365:
             fail(400, 'Chọn khoảng ngày hợp lệ, tối đa 366 ngày.')
-        members = db.all("SELECT id,name,relationship,role FROM members WHERE family_id=? AND status='active' ORDER BY created,rowid", (member['family_id'],))
+        members = db.all("SELECT id,name,relationship,address,role FROM members WHERE family_id=? AND status='active' ORDER BY created,rowid", (member['family_id'],))
         member_id = request.query_params.get('member', 'all')
         if member_id != 'all' and not any(m['id'] == member_id for m in members):
             fail(404, 'Không tìm thấy thành viên.')
