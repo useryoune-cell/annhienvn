@@ -51,5 +51,19 @@ try{
  await page.waitForFunction(()=>document.querySelector('.camera-pulse-status')?.textContent==='Đã lưu vào Sổ nhịp mạch.',null,{timeout:47000});
  assert.ok(Number(await page.locator('[data-spo2-value]').textContent())>=70,'a clear quadrant should recover RGB when the full-frame red signal cancels');
  await page.evaluate(()=>window.stopPulseFixture());
- console.log('PASS: 10 fps camera yields pulse and SpO2; a clear quadrant recovers color when full-frame red cancels.');
+ await page.evaluate(async()=>{
+  const {mountCameraPulse}=await import('/camera-pulse.js');
+  document.body.innerHTML='<main id="camera-test"></main>';
+  const source=document.createElement('canvas');source.width=320;source.height=240;
+  source.getContext('2d').fillStyle='rgb(170,4,20)';source.getContext('2d').fillRect(0,0,320,240);
+  const stream=source.captureStream(10),track=stream.getVideoTracks()[0];
+  track.getCapabilities=()=>({torch:true});track.applyConstraints=async()=>{};
+  navigator.mediaDevices.getUserMedia=async()=>stream;
+  document.querySelector('#camera-test').append(mountCameraPulse({post:async()=>({})}));
+  window.stopPulseFixture=()=>stream.getTracks().forEach(item=>item.stop());
+ });
+ await page.locator('[data-start]').click();
+ await page.waitForFunction(()=>document.querySelector('.camera-pulse-status')?.textContent?.includes('Màu xanh lá đang quá tối'),null,{timeout:6000});
+ await page.locator('[data-stop]').click();await page.evaluate(()=>window.stopPulseFixture());
+ console.log('PASS: clear camera regions recover RGB, and dark green is reported during capture.');
 }finally{await browser.close();}

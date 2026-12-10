@@ -111,7 +111,8 @@ function spo2Hint(samples, features, model, reason = null) {
   const green = recent.reduce((sum, sample) => sum + sample.g, 0) / recent.length;
   if (red > 245 || green > 245) return 'Camera bị chói sáng ở ngón tay. Đặt ngón tay nhẹ hơn hoặc dịch nhẹ rồi đo lại.';
   if (reason?.endsWith('-bright')) return 'Một kênh màu bị chói sáng. Đặt ngón tay nhẹ hơn và dịch đầu ngón tay một chút.';
-  if (reason?.endsWith('-dark')) return 'Một kênh màu quá tối. Che kín camera và flash bằng đầu ngón tay, nhưng đừng ấn mạnh.';
+  if (reason === 'g-dark') return 'Màu xanh lá quá tối. Nới nhẹ ngón tay hoặc dịch vài milimét để ánh sáng xuyên qua ngón tay, vẫn che camera và flash.';
+  if (reason === 'r-dark') return 'Màu đỏ quá tối. Dịch nhẹ đầu ngón tay để camera thấy vùng da được flash chiếu sáng.';
   if (reason === 'short' || reason === 'gaps') return 'Camera thu được quá ít khung màu liên tục. Giữ màn hình đo mở và giữ điện thoại yên.';
   if (reason === 'invalid') return 'Camera gửi khung màu không ổn định. Hãy đóng các ứng dụng dùng camera rồi thử lại.';
   if (reason === 'r-flat') return 'Camera thấy nhịp mạch nhưng màu đỏ gần như không dao động. Đặt ngón tay nhẹ hơn và dịch một chút để camera thấy rõ màu đỏ.';
@@ -316,7 +317,16 @@ export function mountCameraPulse({ post, onMeasured, onResponse = () => {}, prep
               onMeasured?.();
             }).catch(error => { if (measurement === selectedPulse) status.textContent = `Đo xong nhưng chưa lưu được: ${error.message}`; });
           }
-        } else if (elapsed < TARGET_SECONDS && Math.round(elapsed * 2) % 2 === 0) status.textContent = `Đang đọc tín hiệu mạch… ${Math.floor(elapsed)}/${TARGET_SECONDS} giây`;
+        } else if (elapsed < TARGET_SECONDS && (!session.lastColorCheck || now - session.lastColorCheck >= 500)) {
+          session.lastColorCheck=now;
+          const recentColors=session.samples.filter(sample=>sample.t>=now-2000);
+          const average=channel=>recentColors.reduce((sum,sample)=>sum+sample[channel],0)/recentColors.length;
+          status.textContent=elapsed>=2&&average('g')<8
+            ? 'Màu xanh lá đang quá tối. Nới nhẹ ngón tay hoặc dịch vài milimét để ánh sáng xuyên qua, rồi giữ yên.'
+            : elapsed>=2&&average('r')>245
+              ? 'Màu đỏ đang quá sáng. Dịch nhẹ ngón tay hoặc giảm lực ấn, rồi giữ yên.'
+              : `Đang đọc tín hiệu mạch và màu… ${Math.floor(elapsed)}/${TARGET_SECONDS} giây`;
+        }
       };
       session.frame = requestAnimationFrame(frame);
     } catch (error) {
