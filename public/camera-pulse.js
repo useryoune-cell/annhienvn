@@ -1,7 +1,7 @@
 import { extractRgbFeatures, estimateRgbSpO2, spo2Feedback } from './spo2-research.js';
 
 const TARGET_SECONDS = 20;
-const MAX_SECONDS = 35;
+const MAX_SECONDS = 40;
 const MIN_SIGNAL_QUALITY = .30;
 const releaseAudio = context => { if (context && context.state !== 'closed') void context.close().catch(() => {}); };
 let active = null;
@@ -105,15 +105,36 @@ function cameraDiagnostics(samples) {
   return `Camera ${fps} khung/giây; màu đỏ ${average('r')}/255, xanh lá ${average('g')}/255; dao động đỏ ${range('r')}, xanh lá ${range('g')}.`;
 }
 
-function spo2Hint(samples, features, model) {
+function spo2Hint(samples, features, model, reason = null) {
   const recent = samples.filter(sample => sample.t >= samples.at(-1).t - 16000);
   const red = recent.reduce((sum, sample) => sum + sample.r, 0) / recent.length;
   const green = recent.reduce((sum, sample) => sum + sample.g, 0) / recent.length;
   if (red > 245 || green > 245) return 'Camera bị chói sáng ở ngón tay. Đặt ngón tay nhẹ hơn hoặc dịch nhẹ rồi đo lại.';
+  if (reason === 'r-flat') return 'Camera thấy nhịp mạch nhưng màu đỏ gần như không dao động. Đặt ngón tay nhẹ hơn và dịch một chút để camera thấy rõ màu đỏ.';
+  if (reason === 'g-flat') return 'Màu xanh lá gần như không dao động. Giữ ngón tay nhẹ và yên trên camera.';
+  if (reason === 'desync') return 'Hai kênh màu dao động khác nhịp. Giữ tay yên và tránh ấn quá mạnh.';
+  if (reason?.endsWith('-unstable')) return 'Màu thay đổi quá mạnh. Giữ điện thoại và ngón tay yên.';
   if (!features) return 'Tín hiệu màu đỏ và xanh chưa đủ rõ. Giữ ngón tay yên, che kín camera và flash rồi đo lại.';
   if (model?.features?.some((name, index) => features[name] < model.min?.[index] || features[name] > model.max?.[index]))
     return 'Tín hiệu màu của điện thoại này khác vùng mô hình đang hỗ trợ. Nhịp mạch vẫn được lưu; thử đo lại với ngón tay đặt nhẹ hơn.';
   return 'Chưa tính được mức oxy trong máu từ lần đo này. Hãy đo lại.';
+}
+
+export function findRgbEstimate(samples, model) {
+  let fallbackFeatures = null;
+  let failureReason = null;
+  const first = samples[0]?.t ?? 0;
+  for (let end = samples.at(-1)?.t ?? 0; end - first >= 15000; end -= 1000) {
+    const window = samples.filter(sample => sample.t <= end);
+    const diagnostics = {};
+    const features = extractRgbFeatures(window, diagnostics);
+    failureReason ||= diagnostics.reason;
+    if (!features) continue;
+    fallbackFeatures ||= features;
+    const value = model ? estimateRgbSpO2(features, model) : null;
+    if (value) return {features, value, reason: null};
+  }
+  return {features: fallbackFeatures, value: null, reason: failureReason};
 }
 
 const pulseHint = {
@@ -205,7 +226,11 @@ export function mountCameraPulse({ post, onMeasured, onResponse = () => {}, prep
       await track.applyConstraints({ advanced: [{ torch: true }] });
       video.srcObject = stream; await video.play();
       if (ticket !== generation || !card.isConnected || document.querySelector('#page-family')?.hidden) throw Error('Đã rời màn hình đo.');
-      const session = { card, stream, frame: 0, samples: [], first: 0, lastFrame: 0, invalidSince: 0, started: performance.now(), stop };
+      const session = { card, stream, frame: 0, samples: [], first: 0, lastFrame: 0, invalidSince: 0, started: performance.now(), stop, model: null, modelError: false, bestPulse: null };
+      void fetch('/spo2-research-model.json', {cache: 'no-cache'})
+        .then(response => {if (!response.ok) throw Error('Không tải được mô hình màu.'); return response.json();})
+        .then(model => {session.model = model;})
+        .catch(() => {session.modelError = true;});
       active = session; stopButton.hidden = false;
       status.textContent = 'Đặt ngón tay che kín camera và flash, giữ yên…';
       const frame = now => {
@@ -238,46 +263,39 @@ export function mountCameraPulse({ post, onMeasured, onResponse = () => {}, prep
         if (elapsed >= TARGET_SECONDS && (!session.lastAnalysis || now - session.lastAnalysis >= 1000)) {
           session.lastAnalysis = now;
           const { signal, reason } = pulseAnalysis(session.samples);
-          if ((!signal || signal.quality < MIN_SIGNAL_QUALITY) && elapsed < MAX_SECONDS) {
-            status.textContent = `Đang đo thêm… ${Math.floor(elapsed)}/${MAX_SECONDS} giây. ${signal ? 'Giữ ngón tay nhẹ và yên.' : pulseHint[reason]}`;
+          if (signal?.quality >= MIN_SIGNAL_QUALITY && (!session.bestPulse || signal.quality > session.bestPulse.quality)) session.bestPulse = signal;
+          const selectedPulse = session.bestPulse;
+          const rgb = findRgbEstimate(session.samples, session.model);
+          if ((!selectedPulse || (!rgb.value && !session.modelError)) && elapsed < MAX_SECONDS) {
+            status.textContent = !selectedPulse
+              ? `Đang đo thêm… ${Math.floor(elapsed)}/${MAX_SECONDS} giây. ${signal ? 'Giữ ngón tay nhẹ và yên.' : pulseHint[reason]}`
+              : `Đã thấy nhịp mạch. Đang thu thêm tín hiệu màu cho oxy trong máu… ${Math.floor(elapsed)}/${MAX_SECONDS} giây. ${spo2Hint(session.samples, rgb.features, session.model, rgb.reason)}`;
             return;
           }
-          const accepted = signal && signal.quality >= MIN_SIGNAL_QUALITY;
+          const accepted = Boolean(selectedPulse);
           const recent = session.samples.filter(sample => sample.t >= now - 16000);
           const saturated = recent.length && recent.reduce((sum, sample) => sum + Number(sample.r > 248 || sample.g > 248), 0) / recent.length > .8;
           const finalMessage = accepted ? 'Đã đo xong.' : signal ? 'Camera chưa bắt được nhịp đủ rõ để lưu. Hãy đặt ngón tay nhẹ, che kín camera và đèn flash rồi đo lại.' : `Chưa đo được nhịp mạch. ${pulseHint[saturated ? 'saturated' : reason]}`;
           stop(finalMessage, true);
           if (!accepted) { announce(finalMessage, responseAudio); responseAudio = null; }
           if (accepted) {
-            measurement = signal; bpmValue.textContent = signal.bpm;
-            result.textContent = pulseFeedback(signal).replace(/^Nhịp mạch ước tính: \d+ lần\/phút\. /, '');
+            measurement = selectedPulse; bpmValue.textContent = selectedPulse.bpm;
+            result.textContent = pulseFeedback(selectedPulse).replace(/^Nhịp mạch ước tính: \d+ lần\/phút\. /, '');
             results.hidden = false; explainButton.hidden = false;
             results.scrollIntoView({block:'nearest'});
-            rgbFeatures = extractRgbFeatures(session.samples);
-            spo2Value.textContent = rgbFeatures ? '…' : '—';
-            spo2Status.textContent = rgbFeatures ? 'Đang tính từ cùng lần đo…' : spo2Hint(session.samples, null);
-            const spo2Promise = rgbFeatures ? fetch('/spo2-research-model.json', {cache: 'no-cache'})
-              .then(response => { if (!response.ok) throw Error(); return response.json(); })
-              .then(model => {
-                const value = estimateRgbSpO2(rgbFeatures, model);
-                if (card.isConnected && measurement === signal) {
-                  spo2Value.textContent = value?.percent ?? '—';
-                  spo2Status.textContent = value
-                    ? spo2Feedback(value.percent, address)
-                    : spo2Hint(session.samples, rgbFeatures, model);
-                  announce(`${pulseFeedback(signal)} ${spo2Status.textContent}`, responseAudio);
-                  responseAudio = null;
-                } else if (responseAudio) { releaseAudio(responseAudio); responseAudio = null; }
-                return value;
-              }).catch(() => { if (card.isConnected && measurement === signal) { spo2Value.textContent = '—'; spo2Status.textContent = 'Chưa tính được mức oxy trong máu. Hãy thử đo lại.'; announce(`${pulseFeedback(signal)} ${spo2Status.textContent}`, responseAudio); responseAudio = null; } else if (responseAudio) { releaseAudio(responseAudio); responseAudio = null; } return null; }) : Promise.resolve(null);
-            if (!rgbFeatures) { announce(`${pulseFeedback(signal)} ${spo2Status.textContent}`, responseAudio); responseAudio = null; }
+            rgbFeatures = rgb.features;
+            spo2Value.textContent = rgb.value?.percent ?? '—';
+            spo2Status.textContent = rgb.value
+              ? spo2Feedback(rgb.value.percent, address)
+              : session.modelError ? 'Chưa tải được mô hình tính oxy trong máu. Hãy thử lại khi có mạng.' : spo2Hint(session.samples, rgb.features, session.model, rgb.reason);
+            announce(`${pulseFeedback(selectedPulse)} ${spo2Status.textContent}`, responseAudio); responseAudio = null;
             const condition = selectedCondition;
             const shared = card.querySelector('[data-share]').checked;
-            void spo2Promise.then(value => post('/health/pulse-readings', {...signal, condition, shared,
-              spo2Percent:value?.percent ?? null, spo2Mae:value?.heldOutMae ?? null, rgbFeatures})).then(() => {
-              if (measurement === signal) status.textContent = 'Đã lưu vào Sổ nhịp mạch.';
+            void post('/health/pulse-readings', {...selectedPulse, condition, shared,
+              spo2Percent:rgb.value?.percent ?? null, spo2Mae:rgb.value?.heldOutMae ?? null, rgbFeatures}).then(() => {
+              if (measurement === selectedPulse) status.textContent = 'Đã lưu vào Sổ nhịp mạch.';
               onMeasured?.();
-            }).catch(error => { if (measurement === signal) status.textContent = `Đo xong nhưng chưa lưu được: ${error.message}`; });
+            }).catch(error => { if (measurement === selectedPulse) status.textContent = `Đo xong nhưng chưa lưu được: ${error.message}`; });
           }
         } else if (elapsed < TARGET_SECONDS && Math.round(elapsed * 2) % 2 === 0) status.textContent = `Đang đọc tín hiệu mạch… ${Math.floor(elapsed)}/${TARGET_SECONDS} giây`;
       };

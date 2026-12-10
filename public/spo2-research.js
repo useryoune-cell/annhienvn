@@ -2,11 +2,12 @@
 // calibrated red and infrared wavelengths required by a pulse oximeter.
 const CHANNELS = ['r', 'g', 'b'];
 
-export function extractRgbFeatures(samples) {
-  if (!Array.isArray(samples) || samples.length < 120) return null;
+export function extractRgbFeatures(samples, diagnostics = null) {
+  const fail = reason => { if (diagnostics) diagnostics.reason = reason; return null; };
+  if (!Array.isArray(samples) || samples.length < 120) return fail('short');
   const end = samples.at(-1).t;
   const recent = samples.filter(sample => sample.t >= end - 16000);
-  if (recent.length < 120 || end - recent[0].t < 15000) return null;
+  if (recent.length < 120 || end - recent[0].t < 15000) return fail('short');
   const values = Object.fromEntries(CHANNELS.map(channel => [channel, []]));
   let position = 0;
   for (let time = recent[0].t; time <= end; time += 40) {
@@ -14,17 +15,17 @@ export function extractRgbFeatures(samples) {
     const a = recent[position], b = recent[position + 1];
     const mix = Math.max(0, Math.min(1, (time - a.t) / Math.max(1, b.t - a.t)));
     for (const channel of CHANNELS) {
-      if (!Number.isFinite(a[channel]) || !Number.isFinite(b[channel])) return null;
+      if (!Number.isFinite(a[channel]) || !Number.isFinite(b[channel])) return fail('invalid');
       values[channel].push(a[channel] + (b[channel] - a[channel]) * mix);
     }
   }
   const n = values.r.length;
-  if (n < 375) return null;
+  if (n < 375) return fail('short');
   const dc = {}, ac = {}, wave = {};
   for (const channel of CHANNELS) {
     const signal = values[channel];
     dc[channel] = signal.reduce((sum, value) => sum + value, 0) / n;
-    if (channel !== 'b' && (dc[channel] < 8 || dc[channel] > 245)) return null;
+    if (channel !== 'b' && (dc[channel] < 8 || dc[channel] > 245)) return fail(dc[channel] > 245 ? `${channel}-bright` : `${channel}-dark`);
     wave[channel] = signal.map((value, index) => {
       const from = Math.max(0, index - 12), to = Math.min(n, index + 13);
       let baseline = 0;
@@ -32,11 +33,11 @@ export function extractRgbFeatures(samples) {
       return value - baseline / (to - from);
     });
     ac[channel] = Math.sqrt(wave[channel].reduce((sum, value) => sum + value * value, 0) / n);
-    if (channel !== 'b' && (ac[channel] < .06 || ac[channel] > 30)) return null;
+    if (channel !== 'b' && (ac[channel] < .06 || ac[channel] > 30)) return fail(ac[channel] < .06 ? `${channel}-flat` : `${channel}-unstable`);
   }
   const normalized = Object.fromEntries(CHANNELS.map(channel => [channel, dc[channel] > 0 ? Math.min(100, ac[channel] / dc[channel]) : 0]));
   const correlation = wave.r.reduce((sum, value, index) => sum + value * wave.g[index], 0) / (n * ac.r * ac.g);
-  if (Math.abs(correlation) < .35) return null;
+  if (Math.abs(correlation) < .35) return fail('desync');
   const features = {
     redAcDc: normalized.r,
     greenAcDc: normalized.g,
@@ -44,7 +45,7 @@ export function extractRgbFeatures(samples) {
     redGreenRatio: normalized.r / normalized.g,
     redGreenCorrelation: Math.abs(correlation),
   };
-  if (Object.values(features).some(value => !Number.isFinite(value) || value < 0 || value > 100)) return null;
+  if (Object.values(features).some(value => !Number.isFinite(value) || value < 0 || value > 100)) return fail('invalid');
   return Object.fromEntries(Object.entries(features).map(([key, value]) => [key, Number(value.toFixed(6))]));
 }
 
