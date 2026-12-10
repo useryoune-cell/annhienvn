@@ -30,5 +30,26 @@ try{
  assert.equal(await page.locator('[data-research], [data-spo2-uncertainty], [data-camera-diagnostics]').count(),0);
  assert.equal(result.canReplay,true);
  await page.evaluate(()=>window.stopPulseFixture());
- console.log('PASS: 10 fps phone camera stream yields pulse, text and replayable voice response.');
+ await page.evaluate(async()=>{
+  const {mountCameraPulse}=await import('/camera-pulse.js');
+  document.body.innerHTML='<main id="camera-test"></main>';
+  const source=document.createElement('canvas');source.width=320;source.height=240;
+  const paint=source.getContext('2d');let frame=0;
+  const draw=()=>{
+   const wave=Math.sin(2*Math.PI*72*frame/600);
+   paint.fillStyle=`rgb(${Math.round(170+8*wave)},${Math.round(80+4*wave)},20)`;paint.fillRect(0,0,160,120);
+   paint.fillStyle=`rgb(${Math.round(170-8*wave/3)},${Math.round(80+4*wave)},20)`;
+   paint.fillRect(160,0,160,120);paint.fillRect(0,120,320,120);frame++;
+  };
+  draw();const timer=setInterval(draw,100),stream=source.captureStream(10),track=stream.getVideoTracks()[0];
+  track.getCapabilities=()=>({torch:true});track.applyConstraints=async()=>{};
+  navigator.mediaDevices.getUserMedia=async()=>stream;
+  document.querySelector('#camera-test').append(mountCameraPulse({post:async()=>({})}));
+  window.stopPulseFixture=()=>{clearInterval(timer);stream.getTracks().forEach(item=>item.stop());};
+ });
+ await page.locator('[data-start]').click();
+ await page.waitForFunction(()=>document.querySelector('.camera-pulse-status')?.textContent==='Đã lưu vào Sổ nhịp mạch.',null,{timeout:47000});
+ assert.ok(Number(await page.locator('[data-spo2-value]').textContent())>=70,'a clear quadrant should recover RGB when the full-frame red signal cancels');
+ await page.evaluate(()=>window.stopPulseFixture());
+ console.log('PASS: 10 fps camera yields pulse and SpO2; a clear quadrant recovers color when full-frame red cancels.');
 }finally{await browser.close();}

@@ -110,6 +110,10 @@ function spo2Hint(samples, features, model, reason = null) {
   const red = recent.reduce((sum, sample) => sum + sample.r, 0) / recent.length;
   const green = recent.reduce((sum, sample) => sum + sample.g, 0) / recent.length;
   if (red > 245 || green > 245) return 'Camera bị chói sáng ở ngón tay. Đặt ngón tay nhẹ hơn hoặc dịch nhẹ rồi đo lại.';
+  if (reason?.endsWith('-bright')) return 'Một kênh màu bị chói sáng. Đặt ngón tay nhẹ hơn và dịch đầu ngón tay một chút.';
+  if (reason?.endsWith('-dark')) return 'Một kênh màu quá tối. Che kín camera và flash bằng đầu ngón tay, nhưng đừng ấn mạnh.';
+  if (reason === 'short' || reason === 'gaps') return 'Camera thu được quá ít khung màu liên tục. Giữ màn hình đo mở và giữ điện thoại yên.';
+  if (reason === 'invalid') return 'Camera gửi khung màu không ổn định. Hãy đóng các ứng dụng dùng camera rồi thử lại.';
   if (reason === 'r-flat') return 'Camera thấy nhịp mạch nhưng màu đỏ gần như không dao động. Đặt ngón tay nhẹ hơn và dịch một chút để camera thấy rõ màu đỏ.';
   if (reason === 'g-flat') return 'Màu xanh lá gần như không dao động. Giữ ngón tay nhẹ và yên trên camera.';
   if (reason === 'desync') return 'Hai kênh màu dao động khác nhịp. Giữ tay yên và tránh ấn quá mạnh.';
@@ -135,6 +139,17 @@ export function findRgbEstimate(samples, model) {
     if (value) return {features, value, reason: null};
   }
   return {features: fallbackFeatures, value: null, reason: failureReason};
+}
+
+function findBestRgbEstimate(samples, regions, model) {
+  const whole = findRgbEstimate(samples, model);
+  if (whole.value) return whole;
+  for (const region of regions) {
+    const candidate = findRgbEstimate(region, model);
+    if (candidate.value) return candidate;
+    if (!whole.features && candidate.features) whole.features = candidate.features;
+  }
+  return whole;
 }
 
 const pulseHint = {
@@ -226,7 +241,7 @@ export function mountCameraPulse({ post, onMeasured, onResponse = () => {}, prep
       await track.applyConstraints({ advanced: [{ torch: true }] });
       video.srcObject = stream; await video.play();
       if (ticket !== generation || !card.isConnected || document.querySelector('#page-family')?.hidden) throw Error('Đã rời màn hình đo.');
-      const session = { card, stream, frame: 0, samples: [], first: 0, lastFrame: 0, invalidSince: 0, started: performance.now(), stop, model: null, modelError: false, bestPulse: null };
+      const session = { card, stream, frame: 0, samples: [], regionSamples: [[],[],[],[]], first: 0, lastFrame: 0, invalidSince: 0, started: performance.now(), stop, model: null, modelError: false, bestPulse: null };
       void fetch('/spo2-research-model.json', {cache: 'no-cache'})
         .then(response => {if (!response.ok) throw Error('Không tải được mô hình màu.'); return response.json();})
         .then(model => {session.model = model;})
@@ -243,14 +258,17 @@ export function mountCameraPulse({ post, onMeasured, onResponse = () => {}, prep
         context.drawImage(video, 0, 0, 32, 32);
         const pixels = context.getImageData(4, 4, 24, 24).data;
         let red = 0, green = 0, blue = 0, covered = 0;
+        const regions = Array.from({length:4},()=>({r:0,g:0,b:0,covered:0}));
         for (let i = 0; i < pixels.length; i += 4) {
           const r = pixels[i], g = pixels[i + 1], b = pixels[i + 2];
+          const pixel=i/4, region=regions[(Math.floor(pixel/24)>=12?2:0)+(pixel%24>=12?1:0)];
           red += r; green += g; blue += b;
-          if (r > 45 && r > g * 1.1 && r > b * 1.2) covered++;
+          region.r+=r;region.g+=g;region.b+=b;
+          if (r > 45 && r > g * 1.1 && r > b * 1.2){covered++;region.covered++;}
         }
         if (covered < 400) {
           if (!session.invalidSince) session.invalidSince = now;
-          if (now - session.invalidSince > 700) { session.samples = []; session.first = 0; }
+          if (now - session.invalidSince > 700) { session.samples = []; session.regionSamples = [[],[],[],[]]; session.first = 0; }
           status.textContent = red / 576 > 245 && green / 576 > 220
             ? 'Ảnh quá sáng, camera mất chi tiết màu. Đặt ngón tay nhẹ hơn hoặc dịch ngón tay một chút.'
             : 'Hãy che kín cả camera và flash bằng một ngón tay, đừng ấn mạnh.';
@@ -259,13 +277,14 @@ export function mountCameraPulse({ post, onMeasured, onResponse = () => {}, prep
         session.invalidSince = 0;
         if (!session.first) session.first = now;
         session.samples.push({ t: now, r: red / 576, g: green / 576, b: blue / 576 });
+        regions.forEach((region,index)=>{if(region.covered>=125)session.regionSamples[index].push({t:now,r:region.r/144,g:region.g/144,b:region.b/144});});
         const elapsed = (now - session.first) / 1000;
         if (elapsed >= TARGET_SECONDS && (!session.lastAnalysis || now - session.lastAnalysis >= 1000)) {
           session.lastAnalysis = now;
           const { signal, reason } = pulseAnalysis(session.samples);
           if (signal?.quality >= MIN_SIGNAL_QUALITY && (!session.bestPulse || signal.quality > session.bestPulse.quality)) session.bestPulse = signal;
           const selectedPulse = session.bestPulse;
-          const rgb = findRgbEstimate(session.samples, session.model);
+          const rgb = findBestRgbEstimate(session.samples, session.regionSamples, session.model);
           if ((!selectedPulse || (!rgb.value && !session.modelError)) && elapsed < MAX_SECONDS) {
             status.textContent = !selectedPulse
               ? `Đang đo thêm… ${Math.floor(elapsed)}/${MAX_SECONDS} giây. ${signal ? 'Giữ ngón tay nhẹ và yên.' : pulseHint[reason]}`

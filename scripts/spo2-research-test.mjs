@@ -20,6 +20,10 @@ assert.equal(extractRgbFeatures(samples.map(({t}) => ({t, r: 170, g: 80, b: 20})
 const redFlat={};
 assert.equal(extractRgbFeatures(samples.map(sample=>({...sample,r:170})),redFlat),null);
 assert.equal(redFlat.reason,'r-flat');
+const gapSample=samples.filter(sample=>sample.t<8000||sample.t>9000);
+const gapReason={};
+assert.equal(extractRgbFeatures(gapSample,gapReason),null);
+assert.equal(gapReason.reason,'gaps');
 const model = JSON.parse(readFileSync(new URL('../public/spo2-research-model.json', import.meta.url)));
 assert.deepEqual(model.features,['redAcDc','greenAcDc','redGreenRatio','redGreenCorrelation']);
 const center = Object.fromEntries(model.features.map((name, index) => [name, model.center[index]]));

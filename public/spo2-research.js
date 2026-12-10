@@ -8,6 +8,7 @@ export function extractRgbFeatures(samples, diagnostics = null) {
   const end = samples.at(-1).t;
   const recent = samples.filter(sample => sample.t >= end - 16000);
   if (recent.length < 120 || end - recent[0].t < 15000) return fail('short');
+  if (recent.some((sample, index) => index && sample.t - recent[index - 1].t > 400)) return fail('gaps');
   const values = Object.fromEntries(CHANNELS.map(channel => [channel, []]));
   let position = 0;
   for (let time = recent[0].t; time <= end; time += 40) {
