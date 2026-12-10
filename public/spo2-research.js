@@ -95,6 +95,9 @@ export function estimateRgbSpO2(features, model) {
       || model.weights.length !== names.length + 1
       || [model.min,model.max,model.center,model.scale].some(array=>array.length!==names.length)) return null;
   const values = names.map(name => features?.[name]);
+  // Perfectly aligned red/green camera waves round to 1.0. The training
+  // maximum is just below 1, so keep this physical boundary in range.
+  if (Number.isFinite(values[3]) && values[3] <= 1 && values[3] > model.max[3]) values[3] = model.max[3];
   if (values.some((value, index) => !Number.isFinite(value)
       || value < model.min[index] || value > model.max[index])) return null;
   const estimate = model.weights[0] + values.reduce((sum, value, index) =>

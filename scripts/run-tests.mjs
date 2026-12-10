@@ -8,7 +8,7 @@ const env={...process.env,APP_ENV:'test',NODE_ENV:'test',PORT:String(port),DATA_
 const server=spawn(pythonCommand(),['server.py'],{env,stdio:['ignore','pipe','pipe'],windowsHide:true});let output='';server.stdout.on('data',chunk=>{output+=chunk;});server.stderr.on('data',chunk=>{output+=chunk;});
 try{
  for(let n=0;!output.includes('Hieu AI running');n++){if(n>100||server.exitCode!==null)throw Error('Test server failed: '+output);await new Promise(r=>setTimeout(r,100));}
- const all=['production-test','family-test','smoke','voice-smoke','voice-fallback-test','cough-test','error-ui-test','system-test','mobile-ui-test','health-test','read-aloud-test','camera-pulse-browser-test','image-source-test','realtime-test'];const selected=process.argv.slice(2);if(selected.some(t=>!all.includes(t)))throw Error('Unknown test group');
+ const all=['production-test','family-test','smoke','voice-smoke','voice-fallback-test','cough-test','error-ui-test','system-test','mobile-ui-test','health-test','community-reply-test','read-aloud-test','camera-pulse-browser-test','pillars-browser-test','image-source-test','realtime-test'];const selected=process.argv.slice(2);if(selected.some(t=>!all.includes(t)))throw Error('Unknown test group');
  for(const test of selected.length?selected:all){
   console.log(`\nTesting ${test} ...`);const child=spawn(process.execPath,[`scripts/${test}.mjs`],{env,stdio:'inherit',windowsHide:true});const [code]=await once(child,'exit');if(code!==0)throw Error(`${test} failed with exit code ${code}`);
  }

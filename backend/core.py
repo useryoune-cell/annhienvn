@@ -124,6 +124,8 @@ class Database:
         CREATE UNIQUE INDEX IF NOT EXISTS community_posts_message ON community_posts(message_id);
         CREATE TABLE IF NOT EXISTS community_hearts(post_id TEXT NOT NULL REFERENCES community_posts(id) ON DELETE CASCADE, member_id TEXT NOT NULL REFERENCES members(id), created TEXT NOT NULL, PRIMARY KEY(post_id,member_id));
         CREATE TABLE IF NOT EXISTS community_views(post_id TEXT NOT NULL REFERENCES community_posts(id) ON DELETE CASCADE, member_id TEXT NOT NULL REFERENCES members(id), created TEXT NOT NULL, PRIMARY KEY(post_id,member_id));
+        CREATE TABLE IF NOT EXISTS community_replies(id TEXT PRIMARY KEY, post_id TEXT NOT NULL REFERENCES community_posts(id) ON DELETE CASCADE, member_id TEXT NOT NULL REFERENCES members(id), text TEXT NOT NULL, created TEXT NOT NULL);
+        CREATE INDEX IF NOT EXISTS community_replies_post_created ON community_replies(post_id,created);
         CREATE TABLE IF NOT EXISTS emergency_contacts(family_id TEXT NOT NULL REFERENCES families(id), member_id TEXT NOT NULL REFERENCES members(id), phone TEXT NOT NULL, priority INTEGER NOT NULL CHECK(priority IN (1,2)), PRIMARY KEY(family_id,member_id), UNIQUE(family_id,priority));
         ''')
         columns = {row['name'] for row in self.all('PRAGMA table_info(audio_observations)')}

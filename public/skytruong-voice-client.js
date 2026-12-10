@@ -72,10 +72,14 @@ export class SkyTruongVoice {
   resetVad(){this.preRoll=[];this.speechHits=0;this.silentFrames=0;this.turnFrames=0;this.turnActive=false;}
   captureTurn(bytes){
     const view=new DataView(bytes);let sum=0;for(let i=0;i<view.byteLength;i+=2){const value=view.getInt16(i,true)/32768;sum+=value*value;}
-    const speech=Math.sqrt(sum/(view.byteLength/2))>.012;let binary='';for(const byte of new Uint8Array(bytes))binary+=String.fromCharCode(byte);const audio=btoa(binary);
-    if(!this.turnActive){this.preRoll||=[];this.preRoll.push(audio);if(this.preRoll.length>6)this.preRoll.shift();this.speechHits=speech?(this.speechHits||0)+1:0;if(this.speechHits<2)return;this.interrupt();this.turnActive=true;this.turnFrames=0;this.silentFrames=0;this.onEvent({type:'input_audio_buffer.speech_started'});for(const chunk of this.preRoll)this.send({type:'input_audio_buffer.append',audio:chunk});this.preRoll=[];}
+    const rms=Math.sqrt(sum/(view.byteLength/2));
+    this.noiseFloor??=.004;
+    const speech=rms>Math.max(.014,this.noiseFloor*2.8);
+    if(!this.turnActive&&!speech)this.noiseFloor=this.noiseFloor*.97+rms*.03;
+    let binary='';for(const byte of new Uint8Array(bytes))binary+=String.fromCharCode(byte);const audio=btoa(binary);
+    if(!this.turnActive){this.preRoll||=[];this.preRoll.push(audio);if(this.preRoll.length>10)this.preRoll.shift();this.speechHits=speech?(this.speechHits||0)+1:0;if(this.speechHits<5)return;this.interrupt();this.turnActive=true;this.turnFrames=0;this.silentFrames=0;this.onEvent({type:'input_audio_buffer.speech_started'});for(const chunk of this.preRoll)this.send({type:'input_audio_buffer.append',audio:chunk});this.preRoll=[];}
     else this.send({type:'input_audio_buffer.append',audio});
-    this.turnFrames++;this.silentFrames=speech?0:(this.silentFrames||0)+1;if(this.silentFrames>=20||this.turnFrames>=750)this.finishInput();
+    this.turnFrames++;this.silentFrames=speech?0:(this.silentFrames||0)+1;if(this.silentFrames>=20||this.turnFrames>=750){if(this.turnFrames<12){this.resetVad();this.send({type:'input_audio_buffer.clear'});}else this.finishInput();}
   }
   finishInput(auto=true){if(!this.realtimeNative||!this.turnActive)return;this.resetVad();this.send({type:'input_audio_buffer.commit'});this.onEvent({type:'input_audio_buffer.speech_stopped'});if(auto&&!this.cough)this.respond();}
   handle(raw){

@@ -1,6 +1,6 @@
 import { SkyTruongVoice } from './skytruong-voice-client.js';
 import { renderHealth, stopCameraPulse, stopHealthEvents } from './health.js';
-import { createReader } from './read-aloud.js';
+import { createReader, speechText } from './read-aloud.js';
 
 const $ = selector => document.querySelector(selector);
 const $$ = selector => [...document.querySelectorAll(selector)];
@@ -39,12 +39,25 @@ readControls.append(readToggle,readStatus);$('.topbar-right').prepend(readContro
 function stopReading(){reader.stop();state.readVoice?.close();state.readVoice=null;readStatus.textContent='';}
 function audioContextForClick(){try{const context=new AudioContext({sampleRate:48000,latencyHint:'interactive'});void context.resume().catch(()=>{});return context;}catch{return null;}}
 function releaseAudio(context){if(context&&context.state!=='closed')void context.close().catch(()=>{});}
+async function readMealWithProvider(text,{context=null,manual=false}={}){
+ let receivedAudio=false,finished=false;
+ const voice=new SkyTruongVoice({createSession:()=>post('/voice/read/general-session',{}),audioContext:context,
+  onEvent:event=>{
+   if(event.type==='skytruong.tts.audio')receivedAudio=true;
+   if(event.type==='skytruong.client.audio_blocked'&&state.readVoice===voice){state.readVoice=null;voice.close();reader.read(text,{manual});}
+   if(event.type==='skytruong.client.audio_drained'&&state.readVoice===voice){finished=true;state.readVoice=null;voice.close();readStatus.textContent='';}
+  },onError:()=>{if(state.readVoice!==voice||finished)return;state.readVoice=null;voice.close();if(!receivedAudio)reader.read(text,{manual});}});
+ state.readVoice=voice;
+ try{await voice.start({input:'text'});if(state.readVoice!==voice)return;readStatus.textContent='Đang đọc bằng giọng AI…';voice.sendText(speechText(text));
+  setTimeout(()=>{if(state.readVoice===voice&&!receivedAudio){state.readVoice=null;voice.close();reader.read(text,{manual});}},12000);
+ }catch{if(state.readVoice===voice){state.readVoice=null;voice.close();reader.read(text,{manual});}}
+}
 function readResponse(text,{manual=false,threadId=null,context=null}={}){
  latestSpokenResponse={text,threadId};readReplay.disabled=false;
- releaseAudio(context);
- if((!manual&&!reader.enabled)||state.voice||state.voiceBusy)return;
+ if((!manual&&!reader.enabled)||state.voice||state.voiceBusy){releaseAudio(context);return;}
  stopReading();
- reader.read(text,{manual});
+ if(state.page==='meals'){void readMealWithProvider(text,{context,manual});return;}
+ releaseAudio(context);reader.read(text,{manual});
 }
 const voiceTrigger=$('#chat-voice-open');const voiceDock=element('div','companion-mic-dock');$('#chat-form').before(voiceDock);voiceDock.append(voiceTrigger);
 $('.chat-header').insertBefore($('#tool-tab-details'),$('#delete-conversation'));
@@ -83,7 +96,7 @@ function setupPillars(){
  const emergencyDialog=element('dialog','emergency-dialog');emergencyDialog.id='emergency-dialog';emergencyDialog.innerHTML='<h2>Gọi người thân</h2><p>Chọn số cần gọi. Điện thoại sẽ yêu cầu bạn xác nhận cuộc gọi.</p><div id="emergency-options"></div><button id="emergency-close" class="button secondary full" type="button">Đóng và tiếp tục</button>';document.body.append(emergencyDialog);
  const switcher=element('div','living-switch');switcher.id='living-switch';switcher.innerHTML='<button type="button" data-live="companion">🎙 Trò chuyện</button><button type="button" data-live="medicine">📷 Đơn thuốc / xét nghiệm</button>';
  $('#page-tool .tool-heading').after(switcher);
- const quick=element('div','pillar-quick');quick.id='pillar-quick';quick.innerHTML='<button id="meal-before" class="button secondary" type="button">📷 Chụp TRƯỚC khi ăn</button><button id="meal-after" class="button secondary" type="button">📷 Chụp SAU khi ăn</button><button id="community-photo" class="button secondary" type="button">📷 Khoe việc hôm nay</button><button id="community-words" class="button secondary" type="button">🎙 Gửi lời dặn</button>';
+ const quick=element('div','pillar-quick');quick.id='pillar-quick';quick.innerHTML='<button id="meal-before" class="button secondary" type="button">📷 Chụp TRƯỚC khi ăn</button><button id="meal-after" class="button secondary" type="button">📷 Chụp SAU khi ăn</button><button id="meal-mic" class="button secondary" type="button">🎙 Nói về bữa ăn</button><button id="community-photo" class="button secondary" type="button">📷 Khoe việc hôm nay</button><button id="community-words" class="button secondary" type="button">🎙 Ghi lời dặn</button><span id="community-record-status" role="status" hidden></span>';
  switcher.after(quick);
  const feed=element('section','panel community-feed');feed.id='community-feed';feed.innerHTML='<h2>Bảng tin gia đình</h2><div id="community-feed-items"></div>';
  $('#page-tool .tool-layout').after(feed);
@@ -210,10 +223,10 @@ async function pollCommunity(announce){
   for(const item of data.posts.filter(post=>post.member_id===state.auth.member.id)){
    const previous=communityCounts.get(item.id);
    if(announce&&previous){
-    const message=item.hearts>previous.hearts?`${item.last_heart_name||'Người thân'} vừa gửi một trái tim cho thiệp của bạn.`:item.views>previous.views?`${item.last_view_name||'Người thân'} vừa xem thiệp của bạn.`:null;
+    const message=item.reply_count>previous.replies?`${item.last_reply_name||'Người thân'} phản hồi thiệp: ${item.last_reply_text}`:item.hearts>previous.hearts?`${item.last_heart_name||'Người thân'} vừa gửi một trái tim cho thiệp của bạn.`:item.views>previous.views?`${item.last_view_name||'Người thân'} vừa xem thiệp của bạn.`:null;
     if(message){toast(message);readResponse(message);}
    }
-   communityCounts.set(item.id,{hearts:item.hearts,views:item.views});
+   communityCounts.set(item.id,{hearts:item.hearts,views:item.views,replies:item.reply_count});
   }
   if(state.page==='community')void loadCommunityFeed();
  }catch{}
@@ -251,7 +264,7 @@ async function navigate(page, { updateHash = true, threadId = null } = {}) {
  $$('#living-switch [data-live]').forEach(button=>button.classList.toggle('active',button.dataset.live===page));
  $('#pillar-quick').hidden=!['meals','community'].includes(page);
  $('#meal-before').hidden=$('#meal-after').hidden=page!=='meals';
- $('#community-photo').hidden=$('#community-words').hidden=page!=='community';
+ $('#community-photo').hidden=$('#community-words').hidden=$('#community-record-status').hidden=page!=='community';$('#meal-mic').hidden=page!=='meals';
  $('#community-feed').hidden=page!=='community';
  if (descriptions[page]) {
   $('#page-tool').hidden = false;
@@ -343,10 +356,11 @@ function messageNode(message) {
 }
 async function openCommunityDraft(message){
  const threadId=state.thread.id;
- const dialog=element('dialog','community-draft');dialog.innerHTML='<h2>Duyệt thiệp trước khi gửi</h2><p>Chỉnh lời nhắn nếu cần. Chỉ khi bấm Gửi thì cả gia đình mới xem được.</p><textarea rows="6" maxlength="4000" aria-label="Lời nhắn trên thiệp"></textarea><label class="consent" data-audio-choice><input type="checkbox"> Gửi kèm giọng nói gốc</label><div class="draft-actions"><button type="button" class="button secondary" data-cancel>Để sau</button><button type="button" class="button primary" data-send>Gửi cho gia đình</button></div>';
+ const dialog=element('dialog','community-draft');dialog.innerHTML='<h2>Duyệt thiệp trước khi gửi</h2><p>Chỉnh lời nhắn nếu cần. Chỉ khi bấm Gửi thì cả gia đình mới xem được.</p><textarea rows="6" maxlength="4000" aria-label="Lời nhắn trên thiệp"></textarea><label class="consent" data-audio-choice><input type="checkbox" checked> Gửi kèm lời dặn bằng giọng nói</label><div class="draft-actions"><button type="button" class="button secondary" data-listen>🔊 Nghe thiệp</button><button type="button" class="button secondary" data-cancel>Để sau</button><button type="button" class="button primary" data-send>Gửi cho gia đình</button></div>';
  dialog.querySelector('[data-audio-choice]').hidden=!state.communityAudio;
  dialog.querySelector('textarea').value=message.text;document.body.append(dialog);dialog.showModal();
  const close=()=>{dialog.close();dialog.remove();};dialog.querySelector('[data-cancel]').onclick=close;
+ dialog.querySelector('[data-listen]').onclick=()=>readResponse(dialog.querySelector('textarea').value,{manual:true});
  dialog.querySelector('[data-send]').onclick=async()=>{
   const button=dialog.querySelector('[data-send]');button.disabled=true;
   try{const includeAudio=state.communityAudio&&dialog.querySelector('[data-audio-choice] input').checked;await post('/community/posts',{threadId,messageId:message.id,text:dialog.querySelector('textarea').value,...(includeAudio?{audio:state.communityAudio.data,audioMime:state.communityAudio.mime}:{})});state.communityAudio=null;close();await loadCommunityFeed();toast('Đã gửi thiệp cho gia đình.');}
@@ -363,6 +377,9 @@ async function loadCommunityFeed(){
    if(item.image_id){const image=element('img');image.src=`/api/community/posts/${item.id}/image`;image.alt=`Ảnh chia sẻ của ${item.member_name}`;image.loading='lazy';card.append(image);}
    card.append(element('p','',item.text));
    if(item.audio_id){const sound=element('audio');sound.controls=true;sound.preload='none';sound.src=`/api/community/posts/${item.id}/audio`;sound.setAttribute('aria-label',`Giọng nói gốc của ${item.member_name}`);card.append(sound);}
+   else {const listen=element('button','button secondary','🔊 Nghe thiệp');listen.type='button';listen.onclick=()=>readResponse(item.text,{manual:true});card.append(listen);}
+   for(const reply of item.replies||[]){const note=element('p','community-reply',`💬 ${reply.member_name}: ${reply.text}`);card.append(note);}
+   if(['owner','admin'].includes(state.auth.member.role)){const replyButton=element('button','button secondary community-reply-button','💬 Phản hồi cho người gửi');replyButton.type='button';replyButton.onclick=async()=>{const response=prompt('Viết lời phản hồi cho người gửi thiệp (tối đa 500 ký tự):');if(!response?.trim())return;try{await post(`/community/posts/${item.id}/replies`,{text:response.trim()});await loadCommunityFeed();toast('Đã gửi lời phản hồi.');}catch(error){toast(error.message,true);}};card.append(replyButton);}
    const stats=element('div','community-stats');stats.append(element('span','',`${item.views} lượt xem`));
    if(item.member_id!==state.auth.member.id){const heart=element('button','button secondary',`${item.hearted?'♥':'♡'} ${item.hearts} trái tim`);heart.type='button';heart.setAttribute('aria-pressed',String(Boolean(item.hearted)));
    heart.onclick=async()=>{try{await post(`/community/posts/${item.id}/heart`,{});await loadCommunityFeed();}catch(error){toast(error.message,true);}};stats.append(heart);}else stats.append(element('span','',`${item.hearts} trái tim`));
@@ -532,6 +549,7 @@ async function sendChat(event) {
   try { state.voice.mute(true); $('#voice-mute').textContent = 'Bật mic'; state.voice.sendText(text); await saveTranscript('user', text, state.thread.id); $('#chat-input').value = ''; } catch (error) { toast(error.message, true); } return;
  }
  const attachments = [...state.attachments]; const page = state.page; let thread;
+ const speechContext=page==='meals'&&reader.enabled?audioContextForClick():null;
  try {
   if (page === 'meals' && !state.meal && !attachments.length && !state.messages.length) { toast('Bạn có thể thêm ảnh bữa ăn bằng nút máy ảnh. Chat tư vấn vẫn dùng được.'); }
   setBusy(true); thread = await ensureThread();
@@ -541,13 +559,14 @@ async function sendChat(event) {
   $('#chat-input').value = ''; clearAttachments();
   await loadThread(thread.id); await refreshState();
   if(state.page===page&&state.thread?.id===thread.id){
-   readResponse(result.message.text,{threadId:page==='companion'?thread.id:null});
-  }
+   readResponse(result.message.text,{threadId:page==='companion'?thread.id:null,context:speechContext});
+  }else releaseAudio(speechContext);
   if (page === 'medicine') {
    const notices={unverified:'Chưa xác nhận được lượt tra cứu và nguồn. Không dùng kết quả để quyết định điều trị.',citations_only:'Có liên kết nguồn nhưng chưa nhận diện được nguồn chính thức. Hãy kiểm tra từng kết luận.',official:'Có nguồn cơ quan chính thức; nội dung và mức phù hợp với bạn vẫn cần kiểm tra.',multiple_official:'Có từ hai nguồn cơ quan chính thức; từng kết luận vẫn cần kiểm tra với dược sĩ/bác sĩ.'};
    toast(notices[result.evidenceLevel]||'Hãy kiểm tra nguồn trước khi dùng kết quả.',result.evidenceLevel==='unverified');
   }
  } catch (error) {
+  releaseAudio(speechContext);
   toast(error.message, true);
   if (error.saved && thread) { $('#chat-input').value = ''; clearAttachments(); await loadThread(thread.id).catch(() => {}); await refreshState().catch(() => {}); }
  } finally {setBusy(false);}
@@ -588,7 +607,7 @@ function speakVoiceFallback(text){
  state.voiceFallbackRestore?.();window.speechSynthesis.cancel();
  const voice=state.voice,wasMuted=voice.muted;
  voice.mute(true);
- const utterance=new SpeechSynthesisUtterance(text);utterance.lang='vi-VN';utterance.rate=.95;
+ const utterance=new SpeechSynthesisUtterance(speechText(text));utterance.lang='vi-VN';utterance.rate=.96;
  const vietnamese=window.speechSynthesis.getVoices().find(item=>/^vi(?:-|_)/i.test(item.lang));if(vietnamese)utterance.voice=vietnamese;
  state.voiceFallbackUtterance=utterance;
  const finish=()=>{if(state.voiceFallbackUtterance!==utterance)return;state.voiceFallbackUtterance=null;state.voiceFallbackRestore=null;if(state.voice===voice&&!wasMuted)voice.mute(false);};state.voiceFallbackRestore=finish;
@@ -733,8 +752,8 @@ $('#home-emergency').onclick=async()=>{
 $('#emergency-close').onclick=()=>{state.urgentBypassText=$('#chat-input').value.trim();$('#emergency-dialog').close();};
 for(const [id,kind] of [['meal-before','before'],['meal-after','after'],['community-photo',null]])$('#'+id).onclick=()=>{if(kind==='after'&&!state.meal&&!state.attachments.some(image=>image.kind==='before')){toast('Hãy chụp ảnh trước bữa ăn trước nhé.');return;}imagePickerContext={page:state.page,threadId:state.thread?.id,kind};$('#camera-input').click();};
 $('#community-words').onclick=async()=>{
- const button=$('#community-words'),input=$('#chat-input');input.focus();
- if(state.communityRecorder?.state==='recording'){state.communityRecorder.stop();button.textContent='🎙 Gửi lời dặn';return;}
+ const button=$('#community-words'),input=$('#chat-input'),notice=$('#community-record-status');input.focus();
+ if(state.communityRecorder?.state==='recording'){state.communityRecorder.stop();button.textContent='🎙 Ghi lời dặn';notice.textContent='Đã dừng ghi. Đang chuẩn bị bản ghi để gửi cùng thiệp…';return;}
  if(!navigator.mediaDevices?.getUserMedia||!window.MediaRecorder){toast('Trình duyệt chưa hỗ trợ ghi lời dặn. Bạn có thể viết vào ô bên dưới.');return;}
  try{
   const stream=await navigator.mediaDevices.getUserMedia({audio:true});
@@ -746,17 +765,30 @@ $('#community-words').onclick=async()=>{
   const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(Recognition){recognition=new Recognition();recognition.lang='vi-VN';recognition.continuous=true;recognition.onresult=event=>{if(state.communityRecorder!==recorder)return;for(let i=event.resultIndex;i<event.results.length;i++)if(event.results[i].isFinal){input.value=(input.value+' '+event.results[i][0].transcript).trim();input.dispatchEvent(new Event('input'));}};try{recognition.start();}catch{recognition=null;}}
   const timeout=setTimeout(()=>{if(recorder.state==='recording')button.click();},60000);
-  recorder.onstop=async()=>{clearTimeout(timeout);recognition?.stop();stream.getTracks().forEach(track=>track.stop());button.textContent='🎙 Gửi lời dặn';
+  recorder.onstop=async()=>{clearTimeout(timeout);recognition?.stop();stream.getTracks().forEach(track=>track.stop());button.textContent='🎙 Ghi lời dặn';
    if(state.communityRecorder!==recorder)return;
    state.communityRecorder=null;
    const blob=new Blob(chunks,{type:recorder.mimeType||mime||'audio/webm'});
    if(state.page!=='community')return;
-   if(blob.size<100||blob.size>8000000){toast('Đoạn giọng nói quá ngắn hoặc quá lớn. Bạn có thể nói lại.',true);return;}
+   if(blob.size<100||blob.size>8000000){notice.textContent='Bản ghi quá ngắn hoặc quá lớn. Bấm Ghi lời dặn để thử lại.';toast(notice.textContent,true);return;}
    const url=await fileAsData(blob);state.communityAudio={mime:blob.type.split(';')[0],data:url.split(',')[1]};
-   toast(recognition?'Đã ghi lời dặn. Hãy xem chữ ở ô bên dưới rồi tạo thiệp.':'Đã ghi giọng nói. Hãy viết lời dặn vào ô bên dưới để tạo thiệp.');
+   notice.textContent=recognition?'Đã lưu bản ghi. Xem chữ ở ô bên dưới, tạo thiệp rồi bấm Gửi cho gia đình.':'Đã lưu bản ghi. Viết lời dặn vào ô bên dưới, tạo thiệp rồi bấm Gửi cho gia đình.';
+   toast(notice.textContent);
   };
-  recorder.start(1000);button.textContent='■ Dừng ghi lời dặn';toast('Đang ghi lời dặn, tối đa 60 giây.');
+  recorder.start(1000);button.textContent='■ Dừng ghi lời dặn';notice.textContent='Đang ghi lời dặn. Khi nói xong, bấm Dừng ghi lời dặn.';toast('Đang ghi lời dặn, tối đa 60 giây.');
  }catch(error){toast('Chưa mở được micro: '+error.message,true);}
+};
+let mealRecognition=null;
+$('#meal-mic').onclick=()=>{
+ const Recognition=window.SpeechRecognition||window.webkitSpeechRecognition;
+ if(!Recognition){toast('Trình duyệt chưa hỗ trợ nhập bằng giọng nói. Bạn có thể viết về bữa ăn bên dưới.',true);return;}
+ if(mealRecognition){mealRecognition.stop();return;}
+ const button=$('#meal-mic'),input=$('#chat-input'),recognition=new Recognition();mealRecognition=recognition;
+ recognition.lang='vi-VN';recognition.continuous=false;recognition.interimResults=false;
+ recognition.onresult=event=>{const words=[...event.results].map(item=>item[0]?.transcript||'').join(' ').trim();if(words){input.value=(input.value+' '+words).trim();input.dispatchEvent(new Event('input'));input.focus();toast('Đã nhận lời nói. Xem lại rồi bấm Gửi.');}};
+ recognition.onerror=event=>{if(event.error!=='no-speech')toast('Micro chưa nhận được lời nói. Thử nói gần điện thoại hơn.',true);};
+ recognition.onend=()=>{if(mealRecognition===recognition)mealRecognition=null;button.textContent='🎙 Nói về bữa ăn';};
+ try{recognition.start();button.textContent='■ Dừng nghe';}catch(error){mealRecognition=null;toast(error.message,true);}
 };
 $('#emergency-form').onsubmit=async event=>{event.preventDefault();const form=event.currentTarget;const contacts=[];for(let i=0;i<2;i++){const memberId=form.elements.namedItem('member'+i).value,phone=form.elements.namedItem('phone'+i).value.trim();if(memberId||phone)contacts.push({memberId,phone});}try{await api('/emergency/contacts',{method:'PUT',body:JSON.stringify({contacts})});await renderEmergencyContacts(state.familyData);toast('Đã lưu số gọi khẩn cấp.');}catch(error){toast(error.message,true);}};
 $$('[data-page], [data-open]').forEach(button => button.addEventListener('click', () => void navigate(button.dataset.page || button.dataset.open).catch(error => toast(error.message, true))));

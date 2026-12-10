@@ -5,7 +5,7 @@ import re
 from fastapi import Request
 from fastapi.responses import FileResponse
 
-from .core import fail, json_response, now, uid
+from .core import caregiver, fail, json_response, now, uid
 
 
 def install(app, db, care, limiter):
@@ -22,6 +22,9 @@ def install(app, db, care, limiter):
         rows = db.all('''SELECT p.*,m.name AS member_name,m.relationship,
                          (SELECT COUNT(*) FROM community_hearts h WHERE h.post_id=p.id) AS hearts,
                          (SELECT COUNT(*) FROM community_views v WHERE v.post_id=p.id) AS views,
+                         (SELECT COUNT(*) FROM community_replies r WHERE r.post_id=p.id) AS reply_count,
+                         (SELECT m3.name FROM community_replies r JOIN members m3 ON m3.id=r.member_id WHERE r.post_id=p.id ORDER BY r.created DESC,r.id DESC LIMIT 1) AS last_reply_name,
+                         (SELECT r.text FROM community_replies r WHERE r.post_id=p.id ORDER BY r.created DESC,r.id DESC LIMIT 1) AS last_reply_text,
                          (SELECT m2.name FROM community_hearts h JOIN members m2 ON m2.id=h.member_id WHERE h.post_id=p.id ORDER BY h.created DESC LIMIT 1) AS last_heart_name,
                          (SELECT m2.name FROM community_views v JOIN members m2 ON m2.id=v.member_id WHERE v.post_id=p.id ORDER BY v.created DESC LIMIT 1) AS last_view_name,
                          EXISTS(SELECT 1 FROM community_hearts h WHERE h.post_id=p.id AND h.member_id=?) AS hearted,
@@ -30,7 +33,29 @@ def install(app, db, care, limiter):
                          WHERE p.family_id=? AND m.status='active'
                          ORDER BY p.created DESC,p.id DESC LIMIT 100''',
                       (member['id'], member['id'], member['family_id']))
+        replies = db.all('''SELECT r.id,r.post_id,r.text,r.created,m.name AS member_name
+                            FROM community_replies r JOIN members m ON m.id=r.member_id
+                            JOIN community_posts p ON p.id=r.post_id
+                            WHERE p.family_id=? AND m.status='active'
+                            ORDER BY r.created,r.id''', (member['family_id'],))
+        for row in rows:
+            row['replies'] = [reply for reply in replies if reply['post_id'] == row['id']]
         return {'posts': rows}
+
+    @app.post('/api/community/posts/{post_id}/replies')
+    async def reply(post_id: str, request: Request):
+        limiter.check(request, 'community_reply', 30, 3600)
+        member = request.state.member
+        post_for(member, post_id)
+        if not caregiver(member):
+            fail(403, 'Chỉ người quản lý gia đình có thể phản hồi thiệp.')
+        content = request.state.payload.get('text')
+        if not isinstance(content, str) or not 1 <= len(content.strip()) <= 500:
+            fail(400, 'Lời phản hồi cần dài từ 1 đến 500 ký tự.')
+        reply_id = uid()
+        db.run('INSERT INTO community_replies(id,post_id,member_id,text,created) VALUES (?,?,?,?,?)',
+               (reply_id, post_id, member['id'], content.strip(), now()))
+        return json_response({'id': reply_id, 'ok': True}, 201)
 
     @app.post('/api/community/posts')
     async def publish(request: Request):

@@ -55,11 +55,11 @@ try {
         assert.equal(await page.locator('#community-feed').isVisible(), true);
         if (width === 390) {
           await page.locator('#community-words').click();
-          await page.getByText('Dừng ghi lời dặn').waitFor();
+          await page.getByRole('button', { name: '■ Dừng ghi lời dặn' }).waitFor();
           await page.waitForTimeout(500);
           await page.locator('#community-words').click();
-          await page.getByRole('button', { name: '🎙 Gửi lời dặn', exact: true }).waitFor();
-          await page.locator('#toast').filter({ hasText: 'Đã ghi' }).waitFor({ timeout: 5000 });
+          await page.getByRole('button', { name: '🎙 Ghi lời dặn', exact: true }).waitFor();
+          await page.locator('#community-record-status').filter({ hasText: 'Đã lưu bản ghi' }).waitFor({ timeout: 5000 });
         }
       }
       if (mode === 'family') {

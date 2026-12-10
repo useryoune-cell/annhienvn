@@ -2,6 +2,7 @@ import { extractRgbFeatures, estimateRgbSpO2, spo2Feedback } from './spo2-resear
 
 const TARGET_SECONDS = 20;
 const MAX_SECONDS = 35;
+const MIN_SIGNAL_QUALITY = .30;
 const releaseAudio = context => { if (context && context.state !== 'closed') void context.close().catch(() => {}); };
 let active = null;
 let generation = 0;
@@ -45,7 +46,7 @@ function channelPulse(samples, channel) {
     if (power > best.power) best = { power, bin };
   }
   const spectralQuality = total ? best.power / total : 0;
-  if (spectralQuality < .18) return { reason: 'irregular', strength, spectralQuality };
+  if (spectralQuality < .24) return { reason: 'irregular', strength, spectralQuality };
   const left = powers.get(best.bin - 1) || 0, right = powers.get(best.bin + 1) || 0;
   const denominator = left - 2 * best.power + right;
   const adjustment = denominator ? Math.max(-.5, Math.min(.5, .5 * (left - right) / denominator)) : 0;
@@ -64,13 +65,13 @@ function channelPulse(samples, channel) {
     correlations.set(lag, value);
     if (value > strongest.value) strongest = { lag, value };
   }
-  if (strongest.value < .2) return { reason: 'irregular', strength, spectralQuality, periodicity: strongest.value };
+  if (strongest.value < .2) return { bpm: frequencyBpm, quality: spectralQuality, strength, spectralQuality, periodicity: strongest.value };
   const before = correlations.get(strongest.lag - 1) ?? strongest.value;
   const after = correlations.get(strongest.lag + 1) ?? strongest.value;
   const curve = before - 2 * strongest.value + after;
   const offset = curve ? Math.max(-.5, Math.min(.5, .5 * (before - after) / curve)) : 0;
   const periodBpm = 1500 / (strongest.lag + offset);
-  if (Math.abs(frequencyBpm - periodBpm) > 12) return { reason: 'irregular', strength, spectralQuality, periodicity: strongest.value };
+  if (Math.abs(frequencyBpm - periodBpm) > 12) return { bpm: frequencyBpm, quality: spectralQuality, strength, spectralQuality, periodicity: strongest.value };
   return { bpm: (frequencyBpm + periodBpm) / 2, quality: (spectralQuality + strongest.value) / 2, strength, spectralQuality, periodicity: strongest.value };
 }
 
@@ -102,6 +103,17 @@ function cameraDiagnostics(samples) {
   const average = channel => Math.round(recent.reduce((sum, sample) => sum + sample[channel], 0) / recent.length);
   const range = channel => Math.round(Math.max(...recent.map(sample => sample[channel])) - Math.min(...recent.map(sample => sample[channel])));
   return `Camera ${fps} khung/giây; màu đỏ ${average('r')}/255, xanh lá ${average('g')}/255; dao động đỏ ${range('r')}, xanh lá ${range('g')}.`;
+}
+
+function spo2Hint(samples, features, model) {
+  const recent = samples.filter(sample => sample.t >= samples.at(-1).t - 16000);
+  const red = recent.reduce((sum, sample) => sum + sample.r, 0) / recent.length;
+  const green = recent.reduce((sum, sample) => sum + sample.g, 0) / recent.length;
+  if (red > 245 || green > 245) return 'Camera bị chói sáng ở ngón tay. Đặt ngón tay nhẹ hơn hoặc dịch nhẹ rồi đo lại.';
+  if (!features) return 'Tín hiệu màu đỏ và xanh chưa đủ rõ. Giữ ngón tay yên, che kín camera và flash rồi đo lại.';
+  if (model?.features?.some((name, index) => features[name] < model.min?.[index] || features[name] > model.max?.[index]))
+    return 'Tín hiệu màu của điện thoại này khác vùng mô hình đang hỗ trợ. Nhịp mạch vẫn được lưu; thử đo lại với ngón tay đặt nhẹ hơn.';
+  return 'Chưa tính được mức oxy trong máu từ lần đo này. Hãy đo lại.';
 }
 
 const pulseHint = {
@@ -191,7 +203,7 @@ export function mountCameraPulse({ post, onMeasured, onResponse = () => {}, prep
       const torch = Array.isArray(capability) ? capability.includes(true) : capability === true;
       if (!torch) throw Error('Trình duyệt hoặc camera này không cho bật flash liên tục. Hãy thử Chrome trên Android có camera sau và đèn flash.');
       await track.applyConstraints({ advanced: [{ torch: true }] });
-      video.srcObject = stream; video.hidden = false; await video.play();
+      video.srcObject = stream; await video.play();
       if (ticket !== generation || !card.isConnected || document.querySelector('#page-family')?.hidden) throw Error('Đã rời màn hình đo.');
       const session = { card, stream, frame: 0, samples: [], first: 0, lastFrame: 0, invalidSince: 0, started: performance.now(), stop };
       active = session; stopButton.hidden = false;
@@ -226,11 +238,11 @@ export function mountCameraPulse({ post, onMeasured, onResponse = () => {}, prep
         if (elapsed >= TARGET_SECONDS && (!session.lastAnalysis || now - session.lastAnalysis >= 1000)) {
           session.lastAnalysis = now;
           const { signal, reason } = pulseAnalysis(session.samples);
-          if ((!signal || signal.quality < .65) && elapsed < MAX_SECONDS) {
+          if ((!signal || signal.quality < MIN_SIGNAL_QUALITY) && elapsed < MAX_SECONDS) {
             status.textContent = `Đang đo thêm… ${Math.floor(elapsed)}/${MAX_SECONDS} giây. ${signal ? 'Giữ ngón tay nhẹ và yên.' : pulseHint[reason]}`;
             return;
           }
-          const accepted = signal && signal.quality >= .65;
+          const accepted = signal && signal.quality >= MIN_SIGNAL_QUALITY;
           const recent = session.samples.filter(sample => sample.t >= now - 16000);
           const saturated = recent.length && recent.reduce((sum, sample) => sum + Number(sample.r > 248 || sample.g > 248), 0) / recent.length > .8;
           const finalMessage = accepted ? 'Đã đo xong.' : signal ? 'Camera chưa bắt được nhịp đủ rõ để lưu. Hãy đặt ngón tay nhẹ, che kín camera và đèn flash rồi đo lại.' : `Chưa đo được nhịp mạch. ${pulseHint[saturated ? 'saturated' : reason]}`;
@@ -240,9 +252,10 @@ export function mountCameraPulse({ post, onMeasured, onResponse = () => {}, prep
             measurement = signal; bpmValue.textContent = signal.bpm;
             result.textContent = pulseFeedback(signal).replace(/^Nhịp mạch ước tính: \d+ lần\/phút\. /, '');
             results.hidden = false; explainButton.hidden = false;
+            results.scrollIntoView({block:'nearest'});
             rgbFeatures = extractRgbFeatures(session.samples);
             spo2Value.textContent = rgbFeatures ? '…' : '—';
-            spo2Status.textContent = rgbFeatures ? 'Đang tính từ cùng lần đo…' : 'Chưa tính được mức oxy trong máu. Hãy đo lại.';
+            spo2Status.textContent = rgbFeatures ? 'Đang tính từ cùng lần đo…' : spo2Hint(session.samples, null);
             const spo2Promise = rgbFeatures ? fetch('/spo2-research-model.json', {cache: 'no-cache'})
               .then(response => { if (!response.ok) throw Error(); return response.json(); })
               .then(model => {
@@ -251,7 +264,7 @@ export function mountCameraPulse({ post, onMeasured, onResponse = () => {}, prep
                   spo2Value.textContent = value?.percent ?? '—';
                   spo2Status.textContent = value
                     ? spo2Feedback(value.percent, address)
-                    : 'Chưa tính được mức oxy trong máu. Hãy đo lại và giữ ngón tay yên.';
+                    : spo2Hint(session.samples, rgbFeatures, model);
                   announce(`${pulseFeedback(signal)} ${spo2Status.textContent}`, responseAudio);
                   responseAudio = null;
                 } else if (responseAudio) { releaseAudio(responseAudio); responseAudio = null; }

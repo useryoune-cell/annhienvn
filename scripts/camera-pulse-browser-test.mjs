@@ -22,8 +22,10 @@ try{
  });
  await page.locator('[data-start]').click();
  await page.waitForFunction(()=>document.querySelector('.camera-pulse-status')?.textContent==='Đã lưu vào Sổ nhịp mạch.',null,{timeout:42000});
- const result=await page.evaluate(()=>({bpm:Number(document.querySelector('[data-bpm]').textContent),spoken:window.pulseSpeech,canReplay:!document.querySelector('[data-read-result]').hidden}));
+ const result=await page.evaluate(()=>({bpm:Number(document.querySelector('[data-bpm]').textContent),spo2:Number(document.querySelector('[data-spo2-value]').textContent),spoken:window.pulseSpeech,canReplay:!document.querySelector('[data-read-result]').hidden,cameraHidden:document.querySelector('.camera-pulse video').hidden}));
  assert.ok(Math.abs(result.bpm-72)<=3,JSON.stringify(result));
+ assert.ok(result.spo2>=70&&result.spo2<=100,JSON.stringify(result));
+ assert.equal(result.cameraHidden,true,'camera source must not cover the measurement controls');
  assert.ok(result.spoken.some(text=>text.includes('Nhịp mạch ước tính')&&text.includes('oxy trong máu')),JSON.stringify(result));
  assert.equal(await page.locator('[data-research], [data-spo2-uncertainty], [data-camera-diagnostics]').count(),0);
  assert.equal(result.canReplay,true);

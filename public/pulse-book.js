@@ -10,7 +10,7 @@ const conditionLabel = value => value === 'rest' ? 'Lúc nghỉ' : 'Sau vận đ
 
 export function pulseChart(readings, title = 'Biểu đồ nhịp mạch') {
   const wrap = node('div', '', 'pulse-chart-wrap');
-  const points = readings.filter(row => row.quality >= .65).slice(0, 20).reverse();
+  const points = readings.filter(row => row.quality >= .30).slice(0, 20).reverse();
   if (!points.length) {
     wrap.append(node('p', 'Chưa có lần đo nào trong nhóm này.', 'pulse-empty'));
     return wrap;
@@ -57,7 +57,7 @@ export function pulseChart(readings, title = 'Biểu đồ nhịp mạch') {
 }
 
 export function spo2Chart(readings, title = 'Biểu đồ SpO₂ ước lượng') {
-  const points = readings.filter(row => row.quality >= .65 && Number.isInteger(row.spo2_percent)).slice(0, 20).reverse();
+  const points = readings.filter(row => row.quality >= .30 && Number.isInteger(row.spo2_percent)).slice(0, 20).reverse();
   const wrap = node('div', '', 'pulse-chart-wrap spo2-chart-wrap');
   wrap.append(node('h4', title));
   if (!points.length) { wrap.append(node('p', 'Chưa có lần đo SpO₂ trong nhóm này.', 'pulse-empty')); return wrap; }

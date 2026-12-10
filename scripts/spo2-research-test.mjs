@@ -22,6 +22,7 @@ const center = Object.fromEntries(model.features.map((name, index) => [name, mod
 assert.equal(estimateRgbSpO2(center, model).percent, 88);
 assert.equal(estimateRgbSpO2({...center, redAcDc: 1}, model), null);
 assert.equal(estimateRgbSpO2({...center, blueAcDc: 0}, model).percent,88);
+assert.ok(estimateRgbSpO2({...center, redGreenCorrelation: 1}, model), 'perfectly correlated RGB waves must remain measurable');
 const captured={redAcDc:.0102,greenAcDc:.0303,blueAcDc:.0381,redGreenRatio:.0102/.0303,redGreenCorrelation:.75};
 for(const correlation of [.36,.5,.75,.99]){
  const percent=estimateRgbSpO2({...captured,redGreenCorrelation:correlation},model)?.percent;

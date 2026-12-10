@@ -15,10 +15,10 @@ try{
  for(const mode of ['companion','meals','medicine']){
   await page.goto(base+'/#'+mode);await page.waitForFunction(mode=>document.body.dataset.page===mode,mode);await page.locator('#chat-input').waitFor();await page.evaluate(()=>{window.spoken=[];window.playbackStarts=0});
   await page.locator('#chat-input').fill('Xin chào');await page.locator('#send-button').click();await page.locator('.message.assistant').waitFor();
-  await page.waitForFunction(()=>window.spoken.length>0);assert.equal(await page.evaluate(()=>window.playbackStarts),0);
+  await page.waitForFunction(mode=>mode==='meals'?window.playbackStarts>0:window.spoken.length>0,mode);
   await page.locator('#read-toggle').click();await page.evaluate(()=>{window.spoken=[];window.playbackStarts=0});await page.locator('#chat-input').fill('Một câu nữa');await page.locator('#send-button').click();await page.locator('.message.assistant').nth(1).waitFor();assert.equal(await page.evaluate(()=>window.spoken.length+window.playbackStarts),0);
-  await page.locator('.read-message').first().click();await page.waitForFunction(()=>window.spoken.length>0);await page.locator('#read-toggle').click();
+  await page.locator('.read-message').first().click();await page.waitForFunction(mode=>mode==='meals'?window.playbackStarts>0:window.spoken.length>0,mode);await page.locator('#read-toggle').click();
  }
  await page.reload();await page.locator('#read-toggle').waitFor();assert.equal(await page.evaluate(()=>window.spoken.length),0);
- assert.deepEqual(errors,[]);console.log('PASS: all chat modes read replies immediately on device; mute, replay, stop and no history autoplay.');
+ assert.deepEqual(errors,[]);console.log('PASS: meal replies use provider audio; other chat modes use device speech; mute, replay and no history autoplay.');
 }finally{await browser.close();}

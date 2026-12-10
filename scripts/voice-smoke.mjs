@@ -18,12 +18,9 @@ await page.route('**/api/health/audio-assessment', route => {
 });
 await page.route('**/api/health/audio-assessment/*',route=>route.fulfill({json:{status:'done',result:{quality:'poor',cough:'uncertain',hoarse_voice:'uncertain',labored_breathing:'uncertain',evidence:'Mẫu kiểm thử'},sharedWithAdmin:false}}));
 await page.routeWebSocket(/\/api\/voice\/realtime\?token=/, socket => {
- const send = event => socket.send(JSON.stringify(event)); let receivedAudio = false;
+ const send = event => socket.send(JSON.stringify(event));
  setTimeout(() => send({ type: 'session.updated' }), 100);
- socket.onMessage(message => {
-  const event = JSON.parse(message);
-  if (event.type === 'input_audio_buffer.append' && !receivedAudio) {
-   receivedAudio = true;
+ setTimeout(() => {
    send({ type: 'input_audio_buffer.speech_started' });
    send({ type: 'input_audio_buffer.speech_stopped' });
    send({ type: 'conversation.item.input_audio_transcription.completed', item_id: 'item-test', transcript: 'Hôm nay mình muốn tâm sự.' });
@@ -32,8 +29,7 @@ await page.routeWebSocket(/\/api\/voice\/realtime\?token=/, socket => {
    send({ type: 'response.done', response: { id: 'response-test', status: 'completed' } });
    send({ type: 'response.output_audio.delta', response_id: 'response-test', delta: Buffer.alloc(9600).toString('base64') });
    send({ type: 'response.output_audio.done', response_id: 'response-test' });
-  }
- });
+ }, 800);
 });
 try {
  await testFamily(context,base);
