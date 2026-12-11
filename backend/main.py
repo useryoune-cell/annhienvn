@@ -13,6 +13,7 @@ from .care import Care
 from .community import install as install_community
 from .emergency import install as install_emergency
 from .health import install as install_health
+from .family_import_once import install as install_family_import_once
 from .realtime import Realtime
 
 db = Database()
@@ -90,7 +91,7 @@ async def security(request: Request, call_next):
                 request.state.payload = data
                 # Downstream handlers use state.payload; no second JSON/body read is needed.
             principal = family.auth(request)
-            public = {'/api/auth', '/api/register', '/api/login', '/api/join', '/api/join/preview', '/api/logout'}
+            public = {'/api/auth', '/api/register', '/api/login', '/api/join', '/api/join/preview', '/api/logout', '/api/internal/family-import-once'}
             if path not in public:
                 if not principal:
                     raise HTTPException(401, {'error': 'Vui lòng đăng nhập hoặc tham gia bằng mã gia đình.'})
@@ -131,5 +132,6 @@ care.install(app, limiter)
 install_community(app, db, care, limiter)
 install_emergency(app, db)
 install_health(app, db, care, limiter)
+install_family_import_once(app, db, limiter)
 realtime.install(app, limiter)
 app.mount('/', StaticFiles(directory=ROOT / 'public', html=True), name='frontend')
