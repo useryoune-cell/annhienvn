@@ -6,6 +6,7 @@ RUN pip install -r requirements.txt
 COPY server.py ./
 COPY backend ./backend
 COPY public ./public
+COPY seed ./seed
 ENV APP_ENV=production PORT=3218 DATA_DIR=/app/data
 RUN groupadd --system app && useradd --system --gid app app \
     && mkdir -p /app/data && chown -R app:app /app
