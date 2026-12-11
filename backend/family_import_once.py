@@ -76,3 +76,5 @@ def install(app, db, limiter):
             fail(403, 'Không thể xác thực gói dữ liệu.')
         except RuntimeError as error:
             fail(409, str(error))
+        except Exception as error:
+            fail(500, f'{type(error).__name__}: {str(error)[:150]}')
