@@ -96,7 +96,7 @@ function setupPillars(){
  const emergencyDialog=element('dialog','emergency-dialog');emergencyDialog.id='emergency-dialog';emergencyDialog.innerHTML='<h2>Gọi người thân</h2><p>Chọn số cần gọi. Điện thoại sẽ yêu cầu bạn xác nhận cuộc gọi.</p><div id="emergency-options"></div><button id="emergency-close" class="button secondary full" type="button">Đóng và tiếp tục</button>';document.body.append(emergencyDialog);
  const switcher=element('div','living-switch');switcher.id='living-switch';switcher.innerHTML='<button type="button" data-live="companion">🎙 Trò chuyện</button><button type="button" data-live="medicine">📷 Đơn thuốc / xét nghiệm</button>';
  $('#page-tool .tool-heading').after(switcher);
- const quick=element('div','pillar-quick');quick.id='pillar-quick';quick.innerHTML='<button id="meal-before" class="button secondary" type="button">📷 Chụp TRƯỚC khi ăn</button><button id="meal-after" class="button secondary" type="button">📷 Chụp SAU khi ăn</button><button id="meal-mic" class="button secondary" type="button">🎙 Nói về bữa ăn</button><button id="community-photo" class="button secondary" type="button">📷 Khoe việc hôm nay</button><button id="community-words" class="button secondary" type="button">🎙 Ghi lời dặn</button><span id="community-record-status" role="status" hidden></span>';
+ const quick=element('div','pillar-quick');quick.id='pillar-quick';quick.innerHTML='<button id="meal-before" class="button secondary" type="button">📷 Chụp TRƯỚC khi ăn</button><button id="meal-after" class="button secondary" type="button">📷 Chụp SAU khi ăn</button><button id="meal-mic" class="button secondary" type="button">🎙 Nói về bữa ăn</button><button id="community-photo" class="button secondary" type="button">📷 Khoe việc hôm nay</button><button id="community-words" class="button secondary" type="button">🎙 Ghi lời dặn</button><span id="community-record-status" role="status" hidden></span><button id="community-create-card" class="button primary" type="button">💌 Tạo thiệp từ lời dặn</button>';
  switcher.after(quick);
  const feed=element('section','panel community-feed');feed.id='community-feed';feed.innerHTML='<h2>Bảng tin gia đình</h2><div id="community-feed-items"></div>';
  $('#page-tool .tool-layout').after(feed);
@@ -264,7 +264,7 @@ async function navigate(page, { updateHash = true, threadId = null } = {}) {
  $$('#living-switch [data-live]').forEach(button=>button.classList.toggle('active',button.dataset.live===page));
  $('#pillar-quick').hidden=!['meals','community'].includes(page);
  $('#meal-before').hidden=$('#meal-after').hidden=page!=='meals';
- $('#community-photo').hidden=$('#community-words').hidden=$('#community-record-status').hidden=page!=='community';$('#meal-mic').hidden=page!=='meals';
+ $('#community-photo').hidden=$('#community-words').hidden=$('#community-record-status').hidden=$('#community-create-card').hidden=page!=='community';$('#meal-mic').hidden=page!=='meals';
  $('#community-feed').hidden=page!=='community';
  if (descriptions[page]) {
   $('#page-tool').hidden = false;
@@ -777,6 +777,11 @@ $('#community-words').onclick=async()=>{
   };
   recorder.start(1000);button.textContent='■ Dừng ghi lời dặn';notice.textContent='Đang ghi lời dặn. Khi nói xong, bấm Dừng ghi lời dặn.';toast('Đang ghi lời dặn, tối đa 60 giây.');
  }catch(error){toast('Chưa mở được micro: '+error.message,true);}
+};
+$('#community-create-card').onclick=()=>{
+ const input=$('#chat-input');
+ if(!input.value.trim()&&!state.attachments.length){input.scrollIntoView({block:'center',behavior:'smooth'});input.focus();toast('Viết lời dặn hoặc chọn ảnh trước khi tạo thiệp.');return;}
+ $('#chat-form').requestSubmit();
 };
 let mealRecognition=null;
 $('#meal-mic').onclick=()=>{
